@@ -67,7 +67,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             new int[]{522, 523}, 0, false);                          // lcdGhost = 9:8 centred
     // RX100 III (DSC-RX100M3): same key codes as the A6000 fallback; distinct object for the zoom lever
     static final KeyMap KM_RX100 = new KeyMap(
-            103, 108, 105, 106, 232, 514, 532, 622, 595, 0, 0, 520,
+            103, 108, 105, 106, 232, 514, 0, 622, 595, 0, 0, 520,   // ael = 0: this body has no AEL key
             516, 518, 595, 207,
             525, 526, 0, 0, 0, 0,
             new int[]{}, 1, false);        // ghost = 3:2 top-aligned (same framing as the preview)
@@ -3006,11 +3006,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
             c2Fired = false;                                            // never leave a stale long-press flag (B would go dead)
         }
-            if (e.getAction() == KeyEvent.ACTION_UP && km == KM_RX100 && scan == K_ENTER) {
-                rxEnterHeld = false;
-                handler.removeCallbacks(rxEnterLongAction);
-                if (!rxEnterFired && viewing < 0 && browser < 0 && settings < 0 && stampMenu < 0) toggleSpot();
-                rxEnterFired = false;
+            if (e.getAction() == KeyEvent.ACTION_UP && scan == K_ENTER && enterHeld) {   // release of a centre press that started in focus-adjust
+                enterHeld = false;
+                handler.removeCallbacks(enterLongAction);
+                if (!enterFired && spotMode) leaveSpot();  // short press: leave focus-adjust (the point stays where it is)
+                enterFired = false;
             }
             if (e.getAction() == KeyEvent.ACTION_UP && scan == K_AEL) {
                 aelHeld = false;
@@ -3090,17 +3090,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             setStatus("AF " + rig.cycleFocusMode()); renderHud(); return true;
         }
         if (scan == K_ENTER) {
-            if (km == KM_RX100) {                      // no AEL key: short = enter/exit focus-adjust, long = recentre
-                rxEnterHeld = true; rxEnterFired = false;
-                handler.removeCallbacks(rxEnterLongAction);
-                if (spotMode) handler.postDelayed(rxEnterLongAction, 600);
+            if (spotMode) {                                  // focus-adjust (every body): short = leave, long = next metering mode
+                enterHeld = true; enterFired = false;
+                handler.removeCallbacks(enterLongAction);
+                handler.postDelayed(enterLongAction, 600);
                 return true;
             }
-            if (spotMode) { cycleMetering(); return true; }   // focus-adjust: centre cycles the metering mode
             if (km == KM_A5000) {                             // no Fn and no dials: the centre key opens the film browser
                 browser = sel; licSeq = 0; renderOverlay(); return true;
             }
-            if (km == KM_RX100) { toggleSpot(); return true; }   // no AEL key on the RX100: centre enters focus-adjust
+            if (km == KM_RX100) { enterSpot(); return true; }   // no AEL key on the RX100: centre enters focus-adjust
             sceneIdx = (sceneIdx + 1) % 4;
             rig.setSceneMode(SCENE_MODES[sceneIdx]);
             renderOverlay(); renderHud();
@@ -3118,7 +3117,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (fbox != null) { fbox.spotX = spotX; fbox.spotY = spotY; fbox.postInvalidate(); }
             return true;
         }
-        if (scan == K_UP) { hlIdx = 0; renderHud(); return true; }
+        if (scan == K_UP) {                                  // UP on the film row again: enter focus-adjust (every body)
+            if (hlIdx == 0) enterSpot(); else { hlIdx = 0; renderHud(); }
+            return true;
+        }
         if (scan == K_DOWN) { hlIdx = adjOk(lastParam) ? lastParam : 2; renderHud(); return true; }
         if (scan == K_LEFT || scan == K_RIGHT) {
             int d = (scan == K_RIGHT) ? 1 : -1;
@@ -3192,23 +3194,39 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return v.toUpperCase(java.util.Locale.US);
     }
 
-    private void toggleSpot() {
-        spotMode = !spotMode;
-        Logger.log("A: spotMode=" + (spotMode ? "on" : "off"));
-        if (spotMode) {                                     // entering adjust: refresh from system
-            try {
-                int[] spt2 = CameraRig.readSystemSpot(rig.camera().getParameters());
-                if (spt2 != null) { rig.adoptSpot(spt2[0], spt2[1]); spotX = spt2[0]; spotY = spt2[1]; }
-                else rig.setSpot(spotX, spotY);             // uninitialised system point: keep ours and write it back
-            } catch (Throwable ig) {}
+    private void toggleSpot() { if (spotMode) leaveSpot(); else enterSpot(); }
+
+    /** leave focus-adjust; the focus point stays where the user put it */
+    private void leaveSpot() {
+        spotMode = false;
+        Logger.log("A: spotMode=off");
+        if (fbox != null) { fbox.spotOn = false; fbox.spotX = spotX; fbox.spotY = spotY; }
+        renderHud();
+    }
+
+    /** enter focus-adjust. A body without an AEL key has no key left for "recentre", so its centre key
+     *  is spent on leave / metering instead and the point goes back to the centre on every entry. */
+    private void enterSpot() {
+        spotMode = true;
+        Logger.log("A: spotMode=on");
+        try {                                                 // entering adjust: refresh from system
+            int[] spt2 = CameraRig.readSystemSpot(rig.camera().getParameters());
+            if (spt2 != null) { rig.adoptSpot(spt2[0], spt2[1]); spotX = spt2[0]; spotY = spt2[1]; }
+            else rig.setSpot(spotX, spotY);                   // uninitialised system point: keep ours and write it back
+        } catch (Throwable ig) {}
+        if (km.ael == 0 && (spotX != 0 || spotY != 0)) {       // RX100 / A5000: recentre, the centre key is taken
+            spotX = 0; spotY = 0;
+            rig.setSpot(spotX, spotY);
+            saveSpot();
+            Logger.log("A: recentred on entry (no AEL key)");
         }
         if (fbox != null) { fbox.spotOn = spotMode; fbox.spotX = spotX; fbox.spotY = spotY; }
         renderHud();
     }
-    private boolean rxEnterHeld = false, rxEnterFired = false;
-    private final Runnable rxEnterLongAction = new Runnable() { public void run() {
-        if (!rxEnterHeld || capDim) return;
-        rxEnterFired = true;   // release will not toggle focus-adjust
+    private boolean enterHeld = false, enterFired = false;   // centre key while in focus-adjust (every body)
+    private final Runnable enterLongAction = new Runnable() { public void run() {
+        if (!enterHeld || capDim) return;
+        enterFired = true;     // the release must not leave focus-adjust
         cycleMetering();
     } };
     private boolean aelHeld = false, aelFired = false;

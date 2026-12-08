@@ -94,8 +94,8 @@ differs: **buttons down the left, bodies across the top.**
 |---|---|---|---|---|---|
 | Shutter ½ | auto-focus (center / spot) | auto-focus | auto-focus | auto-focus | auto-focus|
 | Shutter full | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload|
-| ↑ ↓ ← → | move the highlight (Mode / Shutter / Aperture / ISO / EV / Film) | move the highlight | move the highlight | move the highlight | move the highlight|
-| Center | cycle camera mode (P→A→S→M); in the film browser, load the film | cycle camera mode; in the film browser, load the film | confirm / cycle camera mode; in the film browser, load the film | short: enter/exit focus-area adjust · long: recentre the focus point; in the film browser, load the film | open the film browser (no camera-mode key on this body); in the film browser, load the film|
+| ↑ ↓ ← → | move the highlight (Mode / Shutter / Aperture / ISO / EV / Film) | move the highlight | move the highlight | move the highlight | move the highlight; UP again on the Film row: enter focus-area adjust |
+| Center | cycle camera mode (P→A→S→M); in the film browser, load the film; in focus-adjust: short leave · long metering mode | cycle camera mode; in the film browser, load the film; in focus-adjust: short leave · long metering mode | confirm / cycle camera mode; in the film browser, load the film; in focus-adjust: short leave · long metering mode | short: enter focus-area adjust (the point recentres on entry); in the film browser, load the film; in focus-adjust: short leave · long metering mode | open the film browser (no camera-mode key on this body); in the film browser, load the film; in focus-adjust: short leave · long metering mode |
 | Fn | open the film browser | open the film browser | short: open the film browser · long: cycle favourite films · in the film browser: toggle favourite | open the film browser · in the film browser: toggle favourite (the menu stays open) | — (no Fn key)|
 | AEL | short: enter/exit focus-area adjust · long: screen-lock (3 s countdown, any key wakes) | short: focus-area adjust · long: screen-lock | “Soft key A”: short: focus-area adjust · long: screen-lock | — | —|
 | C1 | hold + a dial: cycle favourite films; in the film browser: toggle favourite | hold + a dial: cycle favourite films; in the film browser: toggle favourite | — (merged into Fn) | — | —|
@@ -104,13 +104,18 @@ differs: **buttons down the left, bodies across the top.**
 | C4 | — | same as C2 | — | — | —|
 | MENU | quit the app | quit the app | — | — | — (no MENU key)|
 | PLAY | — | — | quit the app | quit the app | —|
-| Front dial | — | select film | — | — | — (no dials)|
-| Rear dial | exposure compensation (EV) | exposure compensation (EV) | exposure compensation (EV) | — (no rear dial) | — (no dials)|
+| Front dial | — | select film | — | — | — (no front dial) |
+| Rear dial | exposure compensation (EV) | exposure compensation (EV) | exposure compensation (EV) | — (no rear dial) | — (no rear dial) |
 | Control wheel | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter|
 | Zoom lever | — | — | — | W/T: optical zoom (wide / tele) | —|
 
-Inside focus-area adjust the **centre key** cycles the metering mode the body offers
-(RX100 III: long press of the centre key); the HUD shows the current mode.
+**Entering focus-area adjust** — press AEL (Soft key A on the NEX series, the centre key on the
+RX100 III), or, on every body, press **UP once more while the highlight is already on the Film
+row**. In that state the arrows move the focus point, the control wheel cycles the AF-area
+mode, and the **centre key** is short press = leave focus-adjust, long press = next metering
+mode the body offers (the HUD shows the current mode). On bodies without an AEL key (RX100 III,
+α5000) the focus point goes back to the centre each time focus-adjust is entered; elsewhere
+AEL held long recentres it.
 
 The watermark menu (C2 / Soft key B / the delete key on the RX100 III and α5000, short press) has two columns:
 left = watermark and frame modes, right = post-processing. The status bar shows a symbol:
@@ -121,11 +126,12 @@ column. Exposure = shutter / aperture / ISO, e.g. `1/60 F2.8 ISO400`.
 
 - The NEX series and the RX100 III have no MENU key; on both, `PLAY` quits the
   app (handled by the firmware). The NEX's C1 action is merged into Fn.
-- α5000: no dials and no Fn / MENU / AEL / C1 / C3 / C4 keys, so films cannot be
-  picked the way other bodies do it. Here the **centre key opens the film
+- α5000: no front or rear dial (it does have the control wheel) and no Fn / MENU / AEL /
+  C1 / C3 / C4 keys, so films cannot be picked the way other bodies do it; focus-area
+  adjust is entered by pressing UP on the Film row. Here the **centre key opens the film
   browser** (this body has no key left for the camera-mode cycle) and, inside the
   browser, the **delete key toggles the favourite mark**; on the main screen the
-  delete key keeps its C2 role. Focus-area adjust, screen-lock and the C1
+  delete key keeps its C2 role. Screen-lock and the C1
   favourite mode are unavailable. The α5000 key codes follow the α6000 family and
   have not yet been confirmed on the body — report anything that does not react.
 - RX100 III: no rear dial (the control wheel adjusts the highlighted parameter)
