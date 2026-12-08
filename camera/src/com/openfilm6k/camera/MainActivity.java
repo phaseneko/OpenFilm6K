@@ -3209,12 +3209,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private void enterSpot() {
         spotMode = true;
         Logger.log("A: spotMode=on");
+        boolean recentre = (km.ael == 0);                      // only bodies whose sole recentre key is the centre key (RX100 / A5000)
         try {                                                 // entering adjust: refresh from system
             int[] spt2 = CameraRig.readSystemSpot(rig.camera().getParameters());
             if (spt2 != null) { rig.adoptSpot(spt2[0], spt2[1]); spotX = spt2[0]; spotY = spt2[1]; }
             else rig.setSpot(spotX, spotY);                   // uninitialised system point: keep ours and write it back
         } catch (Throwable ig) {}
-        if (km.ael == 0 && (spotX != 0 || spotY != 0)) {       // RX100 / A5000: recentre, the centre key is taken
+        if (recentre && (spotX != 0 || spotY != 0)) {
             spotX = 0; spotY = 0;
             rig.setSpot(spotX, spotY);
             saveSpot();
