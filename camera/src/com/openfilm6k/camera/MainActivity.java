@@ -71,6 +71,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             516, 518, 595, 207,
             525, 526, 0, 0, 0, 0,
             new int[]{}, 1, false);        // ghost = 3:2 top-aligned (same framing as the preview)
+    // A5000 (ILCE-5000): same key codes as the A6000 for the keys it has, but there are no dials and no
+    //   Fn / MENU / AEL / C1 / C3 / C4. The centre key opens the film browser (instead of the camera-mode
+    //   cycle) and, inside the browser, the delete key toggles the favourite mark.
+    static final KeyMap KM_A5000 = new KeyMap(
+            103, 108, 105, 106, 232, 0, 0, 0, 595, 0, 0, 0,     // up down left right enter menu ael c1 c2 c3 c4 fn
+            516, 518, 595, 207,                                 // s1 s2 del play
+            528, 529, 0, 0, 0, 0,                               // wheel(控制轮) dial(none) front(none)
+            new int[]{}, 0, false);                             // lcdGhost = 9:8 centred
     // A7 II (ILCE-7M2): 波轮(控制轮)=634/635, 后转盘=528/529, 前转盘=525/526,
     //                   C1=622 C2=623 C3=588 C4=595, AEL/AF/MF=638
     static final KeyMap KM_A7M2 = new KeyMap(
@@ -95,6 +103,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             KEYMAPS.put(normModel(m), KM_A7M2);
         KEYMAPS.put(normModel("NEX-5R"), KM_NEX5R);
         KEYMAPS.put(normModel("DSC-RX100M3"), KM_RX100);
+        KEYMAPS.put(normModel("ILCE-5000"), KM_A5000);
     }
     static KeyMap km = KM_A6000;                                     // active map (A6000 until applyKeymap)
 
@@ -171,7 +180,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         boolean fallback = (m == null);
         if (fallback) { m = KM_A6000; kmModel = (model.length() > 0 ? model : "(none)") + " -> A6000 fallback"; }
         else kmModel = model;
-        String mapName = fallback ? "A6000 fallback" : (m == KM_A7M2) ? "A7M2" : (m == KM_NEX5R) ? "NEX-5R" : (m == KM_RX100) ? "RX100" : "A6000";
+        String mapName = fallback ? "A6000 fallback" : (m == KM_A7M2) ? "A7M2" : (m == KM_NEX5R) ? "NEX-5R" : (m == KM_RX100) ? "RX100" : (m == KM_A5000) ? "A5000" : "A6000";
         km = m;
         K_UP = m.up; K_DOWN = m.down; K_LEFT = m.left; K_RIGHT = m.right; K_ENTER = m.enter;
         K_MENU = m.menu; K_AEL = m.ael; K_C1 = m.c1; K_C2 = m.c2; K_C3 = m.c3; K_C4 = m.c4; K_FN = m.fn;
@@ -2989,7 +2998,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (e.getAction() == KeyEvent.ACTION_UP && (scan == K_C2 || (K_C4 != 0 && scan == K_C4))) {
             c2Held = false;
             handler.removeCallbacks(c2LongAction);
-            if (!c2Fired) {                                             // short press: toggle the two-column menu (left stamp / right post)
+            // A5000: while the film browser is open the same key is the favourite toggle, so its release must not open the stamp menu
+            if (!c2Fired && !(km == KM_A5000 && browser >= 0)) {  // short press: toggle the two-column menu (left stamp / right post)
                 stampMenu = (stampMenu >= 0) ? -1 : stampCursor();
                 Logger.log("B: menu " + (stampMenu >= 0 ? "open" : "close"));
                 renderOverlay(); renderHud();
@@ -3087,6 +3097,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 return true;
             }
             if (spotMode) { cycleMetering(); return true; }   // focus-adjust: centre cycles the metering mode
+            if (km == KM_A5000) {                             // no Fn and no dials: the centre key opens the film browser
+                browser = sel; licSeq = 0; renderOverlay(); return true;
+            }
             if (km == KM_RX100) { toggleSpot(); return true; }   // no AEL key on the RX100: centre enters focus-adjust
             sceneIdx = (sceneIdx + 1) % 4;
             rig.setSceneMode(SCENE_MODES[sceneIdx]);
@@ -3434,14 +3447,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (browser > totalSel() - 1) browser = totalSel() - 1;
             renderOverlay(); return true;
         }
-        if (scan == K_C1) {
-            if (browser >= NSPECIAL && browser != divSel()) {   // only real films can be favorited
-                int r = filmIdx(browser);
-                String nm = names.get(r);
-                if (favs.contains(nm)) favs.remove(nm); else favs.add(nm);
-                savePrefs();
-            }
-            renderOverlay(); return true;
+        if (scan == K_C1) { toggleBrowserFav(); renderOverlay(); return true; }
+        if (scan == K_DELETE && km == KM_A5000) {   // A5000: no Fn / C1 -> the delete key toggles the favourite (menu stays open)
+            toggleBrowserFav(); renderOverlay(); return true;
         }
         if (scan == K_UP || scan == K_DOWN) { dir = (scan == K_DOWN) ? 1 : -1; }
         if (dir != 0) {
@@ -3460,17 +3468,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         if (scan == K_FN && (km.fnC1 || km == KM_RX100)) {   // NEX/RX100: Fn toggles the favourite (menu stays open)
-            if (browser >= NSPECIAL && browser != divSel()) {   // only real films can be favorited
-                int r = filmIdx(browser);
-                String nm = names.get(r);
-                if (favs.contains(nm)) favs.remove(nm); else favs.add(nm);
-                savePrefs();
-            }
-            renderOverlay(); return true;
+            toggleBrowserFav(); renderOverlay(); return true;
         }
         if (scan == K_FN || scan == K_MENU) { browser = -1; renderOverlay(); return true; }
         if (scan == K_S2) { browser = -1; renderOverlay(); shoot(); return true; }
         return true;
+    }
+
+    /** toggle the favourite mark of the highlighted film in the browser (only real films can be favorited) */
+    private void toggleBrowserFav() {
+        if (browser < NSPECIAL || browser == divSel()) return;
+        int r = filmIdx(browser);
+        String nm = names.get(r);
+        if (favs.contains(nm)) favs.remove(nm); else favs.add(nm);
+        savePrefs();
     }
 
     /** leave the film list and show the full-screen licences page (reads assets/licenses.txt once) */

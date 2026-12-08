@@ -2,7 +2,7 @@
 
 **Film simulation for Sony A6000 cameras.**
 
-OpenFilm6K is an open-source film-simulation system for Sony cameras that run its camera app (α6000, α7 series, NEX, RX100 III). Shoot with the camera, and your Android phone renders the final film-look photo automatically — LUT color, halation glow, grain, vignette and more, all editable in a node-graph editor. Photos arriving from any intake path (camera upload, folder watch, FTP, Rewind, Luma) can optionally be denoised on the phone before grading with an ISO or day/night condition; the untouched originals can also be kept in a separate album. The phone can also compose its own watermark template — text, rules, rectangles, photo slots and camera-brand logos — which the camera stamps onto each shot.
+OpenFilm6K is an open-source film-simulation system for Sony cameras that run its camera app (α6000, α5000, α7 series, NEX, RX100 III). Shoot with the camera, and your Android phone renders the final film-look photo automatically — LUT color, halation glow, grain, vignette and more, all editable in a node-graph editor. Photos arriving from any intake path (camera upload, folder watch, FTP, Rewind, Luma) can optionally be denoised on the phone before grading with an ISO or day/night condition; the untouched originals can also be kept in a separate album. The phone can also compose its own watermark template — text, rules, rectangles, photo slots and camera-brand logos — which the camera stamps onto each shot.
 
 ```
 ┌────────────┐   photo (HTTP)   ┌──────────────────────┐
@@ -90,29 +90,29 @@ First connect the camera to the Wi-Fi hotspot of the phone that runs the host ap
 Every action is available on every supported body — only the key that carries it
 differs: **buttons down the left, bodies across the top.**
 
-| Button | α6000 | α7 series | NEX series | RX100 III |
-|---|---|---|---|---|
-| Shutter ½ | auto-focus (center / spot) | auto-focus | auto-focus | auto-focus |
-| Shutter full | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload |
-| ↑ ↓ ← → | move the highlight (Mode / Shutter / Aperture / ISO / EV / Film) | move the highlight | move the highlight | move the highlight |
-| Center | cycle camera mode (P→A→S→M); in the film browser, load the film | cycle camera mode; in the film browser, load the film | confirm / cycle camera mode; in the film browser, load the film | short: enter/exit focus-area adjust · long: recentre the focus point; in the film browser, load the film |
-| Fn | open the film browser | open the film browser | short: open the film browser · long: cycle favourite films · in the film browser: toggle favourite | open the film browser · in the film browser: toggle favourite (the menu stays open) |
-| AEL | short: enter/exit focus-area adjust · long: screen-lock (3 s countdown, any key wakes) | short: focus-area adjust · long: screen-lock | “Soft key A”: short: focus-area adjust · long: screen-lock | — |
-| C1 | hold + a dial: cycle favourite films; in the film browser: toggle favourite | hold + a dial: cycle favourite films; in the film browser: toggle favourite | — (merged into Fn) | — |
-| C2 | short: open the watermark & post-process menu · long: switch LCD/EVF view | short: open the watermark & post-process menu · long: switch LCD/EVF view | “Soft key B”: short: open the menu · long: switch LCD/EVF view | short (delete key): open the menu · long: switch LCD/EVF view |
-| C3 | — | quick AF-area-mode switch | — | — |
-| C4 | — | same as C2 | — | — |
-| MENU | quit the app | quit the app | — | — |
-| PLAY | — | — | quit the app | quit the app |
-| Front dial | — | select film | — | — |
-| Rear dial | exposure compensation (EV) | exposure compensation (EV) | exposure compensation (EV) | — (no rear dial) |
-| Control wheel | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter |
-| Zoom lever | — | — | — | W/T: optical zoom (wide / tele) |
+| Button | α6000 | α7 series | NEX series | RX100 III | α5000 |
+|---|---|---|---|---|---|
+| Shutter ½ | auto-focus (center / spot) | auto-focus | auto-focus | auto-focus | auto-focus|
+| Shutter full | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload | shoot → grade → upload|
+| ↑ ↓ ← → | move the highlight (Mode / Shutter / Aperture / ISO / EV / Film) | move the highlight | move the highlight | move the highlight | move the highlight|
+| Center | cycle camera mode (P→A→S→M); in the film browser, load the film | cycle camera mode; in the film browser, load the film | confirm / cycle camera mode; in the film browser, load the film | short: enter/exit focus-area adjust · long: recentre the focus point; in the film browser, load the film | open the film browser (no camera-mode key on this body); in the film browser, load the film|
+| Fn | open the film browser | open the film browser | short: open the film browser · long: cycle favourite films · in the film browser: toggle favourite | open the film browser · in the film browser: toggle favourite (the menu stays open) | — (no Fn key)|
+| AEL | short: enter/exit focus-area adjust · long: screen-lock (3 s countdown, any key wakes) | short: focus-area adjust · long: screen-lock | “Soft key A”: short: focus-area adjust · long: screen-lock | — | —|
+| C1 | hold + a dial: cycle favourite films; in the film browser: toggle favourite | hold + a dial: cycle favourite films; in the film browser: toggle favourite | — (merged into Fn) | — | —|
+| C2 | short: open the watermark & post-process menu · long: switch LCD/EVF view | short: open the watermark & post-process menu · long: switch LCD/EVF view | “Soft key B”: short: open the menu · long: switch LCD/EVF view | short (delete key): open the menu · long: switch LCD/EVF view | short (delete key): open the watermark & post-process menu · in the film browser: toggle favourite|
+| C3 | — | quick AF-area-mode switch | — | — | —|
+| C4 | — | same as C2 | — | — | —|
+| MENU | quit the app | quit the app | — | — | — (no MENU key)|
+| PLAY | — | — | quit the app | quit the app | —|
+| Front dial | — | select film | — | — | — (no dials)|
+| Rear dial | exposure compensation (EV) | exposure compensation (EV) | exposure compensation (EV) | — (no rear dial) | — (no dials)|
+| Control wheel | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter|
+| Zoom lever | — | — | — | W/T: optical zoom (wide / tele) | —|
 
 Inside focus-area adjust the **centre key** cycles the metering mode the body offers
 (RX100 III: long press of the centre key); the HUD shows the current mode.
 
-The watermark menu (C2 / Soft key B / RX100 delete key, short press) has two columns:
+The watermark menu (C2 / Soft key B / the delete key on the RX100 III and α5000, short press) has two columns:
 left = watermark and frame modes, right = post-processing. The status bar shows a symbol:
 *(blank)* none · **D** date · **E** exposure · **DE** date + exposure · **B**
 white-card frame · **X** four-film collage · **F** film name · **FE** film name +
@@ -121,6 +121,13 @@ column. Exposure = shutter / aperture / ISO, e.g. `1/60 F2.8 ISO400`.
 
 - The NEX series and the RX100 III have no MENU key; on both, `PLAY` quits the
   app (handled by the firmware). The NEX's C1 action is merged into Fn.
+- α5000: no dials and no Fn / MENU / AEL / C1 / C3 / C4 keys, so films cannot be
+  picked the way other bodies do it. Here the **centre key opens the film
+  browser** (this body has no key left for the camera-mode cycle) and, inside the
+  browser, the **delete key toggles the favourite mark**; on the main screen the
+  delete key keeps its C2 role. Focus-area adjust, screen-lock and the C1
+  favourite mode are unavailable. The α5000 key codes follow the α6000 family and
+  have not yet been confirmed on the body — report anything that does not react.
 - RX100 III: no rear dial (the control wheel adjusts the highlighted parameter)
   and no AEL / C1 / C3 / C4. Focus-area adjust therefore lives on the **centre
   key** (short press enters/exits it, long press recentres the point; in that
@@ -255,7 +262,7 @@ for confirmation.
 
 ### Films
 
-A set of film simulations is bundled (CV-250, CV-500, ET-100, ET-64, PR-100, CC-200, CS-800T, EV-500, FC-400, GD-200, LK-200, NC-200, PAN-100, PI-100, PT-400, PX-I, PX-II, RC-400, RF-400, RF-800, SP-200, UM-400). RC-400 is a high-contrast urban negative with a teal-and-orange palette. You can create your own films in the editor, or import extra `.cube` LUTs via the settings dialog.
+A set of film simulations is bundled (CV-250, CV-500, ET-100, ET-64, PR-100, CC-200, CS-800T, EV-500, FC-400, GD-200, LK-200, NC-200, PAN-100, PI-100, PT-400, PX-I, PX-II, RC-400, RF-400, RF-800, SP-200, UM-400, VV-200). RC-400 is a high-contrast urban negative with a teal-and-orange palette; VV-200 is a bright, airy colour negative with cyan-leaning skies, vivid reds and soft lifted shadows. You can create your own films in the editor, or import extra `.cube` LUTs via the settings dialog.
 
 ## Building from source / repo layout
 

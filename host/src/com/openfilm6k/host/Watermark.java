@@ -140,8 +140,11 @@ final class Watermark {
                     if (!"photo".equals(el.type) && !"img".equals(el.type) && !"text".equals(el.type)
                             && !"line".equals(el.type) && !"logo".equals(el.type)
                             && !"rect".equals(el.type)) continue;
-                    el.w = clamp01((float) e.optDouble("w", 0.5));
-                    el.h = clamp01((float) e.optDouble("h", 0.5));
+                    // an element may be LARGER than the card (a photo hanging off both the left and the
+                    // right edge): its size is not capped at 1 here, otherwise the saved width comes back
+                    // truncated and the re-fit below shifts the slot sideways on load
+                    el.w = clampExt((float) e.optDouble("w", 0.5));
+                    el.h = clampExt((float) e.optDouble("h", 0.5));
                     el.x = clampKeep((float) e.optDouble("x", 0), el.w);
                     el.y = clampKeep((float) e.optDouble("y", 0), el.h);
                     if (el.w <= 0.002f || el.h <= 0.002f) continue;
@@ -201,6 +204,10 @@ final class Watermark {
     }
 
     private static float clamp01(float v) { return v < 0f ? 0f : (v > 1f ? 1f : v); }
+
+    /** element size bound: 0..MAX_EXT (a card fraction may exceed 1 — the element then overhangs the edge) */
+    private static final float MAX_EXT = 8f;
+    private static float clampExt(float v) { return v < 0f ? 0f : (v > MAX_EXT ? MAX_EXT : v); }
 
     /** same rule as the editor: an element may hang off the top/left, as long as one corner stays
      *  inside the card (eps = 1%). Loading must not yank it back to the card origin. */
