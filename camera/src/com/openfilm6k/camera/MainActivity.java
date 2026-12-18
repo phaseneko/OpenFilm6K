@@ -260,7 +260,46 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (i >= 0 && i < names.size()) return names.get(i);
         return names.isEmpty() ? "-" : names.get(0);   // film list pulled from the host at runtime
     }
+    /** an external-storage root this process can really create files in. Paths are not what they look like on
+     *  these bodies (symlinks, isDirectory() lies), so each candidate is proven by creating a file in it. */
+    private static File writableRoot() {
+        java.util.LinkedHashSet<String> cands = new java.util.LinkedHashSet<String>();
+        cands.add(SD.getPath());
+        try { cands.add(SD.getCanonicalPath()); } catch (Throwable ig) {}
+        cands.add("/storage/sdcard0"); cands.add("/mnt/sdcard"); cands.add("/sdcard");
+        cands.add("/storage/emulated/0"); cands.add("/storage/self/primary");
+        for (String cp : cands) {
+            if (cp == null || cp.length() == 0) continue;
+            File d = new File(cp, "OpenFilm6K");
+            if (!d.isDirectory() && !d.mkdirs() && !d.isDirectory()) continue;
+            File t = new File(d, "films_cache.probe");
+            try {
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(t); fo.write(1); fo.flush(); fo.close();
+                t.delete();
+                return new File(cp);
+            } catch (Throwable ig) {}
+        }
+        return SD;   // nothing proven: behave as before
+    }
+
     /** pull the film list from the OpenFilm6K host (:8800/films) — true only when the whole round trip parsed */
+    /** places the last /films answer may live: the card root NEXT TO LOG.TXT (a directory that is known to
+     *  keep files across power cycles — the subfolder is not), then the OpenFilm6K subfolder as a fallback */
+    private static File[] filmsCacheFiles() {
+        File r = writableRoot();
+        return new File[] {
+            new File(r, "FILMS_CACHE.TXT"),                       // card root by its REAL path, next to LOG.TXT
+            new File(SD, "FILMS_CACHE.TXT"),
+            new File(new File(r, "OpenFilm6K"), "films_cache.txt"),
+        };
+    }
+
+    /** the file that holds a usable cached list, or the first candidate when there is none */
+    private static File filmsCacheFile() {
+        for (File f : filmsCacheFiles()) if (f.isFile() && f.length() >= 2) return f;
+        return filmsCacheFiles()[0];
+    }
+
     private boolean pullFilmList() {
         try {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection)
@@ -271,10 +310,39 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) > 0) bo.write(b, 0, n);
             in.close(); c.disconnect();
+            String text = new String(bo.toByteArray(), "UTF-8");
+            try {                                       // the durable copy: prefs live in internal storage and survive power-off
+                getPreferences(MODE_PRIVATE).edit().putString("films_cache_text", text).commit();
+                Logger.log("films: cached in prefs (" + text.length() + " chars)");
+            } catch (Throwable t) { Logger.log("films: prefs cache failed: " + t); }
+            try {                                       // keep this answer for a session that starts offline
+                String why = "n/a";
+                for (File cf : filmsCacheFiles()) {
+                    try {
+                        java.io.FileOutputStream fo = new java.io.FileOutputStream(cf);
+                        fo.write(text.getBytes("UTF-8"));
+                        fo.flush();
+                        try { fo.getFD().sync(); } catch (Throwable t) { Logger.log("films: cache sync failed: " + t); }
+                        fo.close();
+                        why = null; break;
+                    } catch (Throwable t) { why = "" + t; }
+                }
+                if (why != null) Logger.log("films: file cache write failed: " + why);
+            } catch (Throwable t) { Logger.log("films: cache write failed: " + t); }
+            return applyFilmList(text, true);
+        } catch (Throwable t) { Logger.log("films pull fail: " + t); return false; }
+    }
+
+    /** feed a /films answer (fresh from the host, or the cached one) into the film list and watermark cards.
+     *  live = false for the cached answer: the views do not exist yet and the preferences have not been read,
+     *  so nothing may be drawn and above all NOTHING may be saved (that would overwrite the user's settings
+     *  with the not-yet-loaded defaults). onCreate applies the stored selection and draws once it is ready. */
+    private boolean applyFilmList(String text, boolean draw) {
+        try {
             java.util.ArrayList<String> got = new java.util.ArrayList<String>();
             java.util.ArrayList<String> wid = new java.util.ArrayList<String>(), wnm = new java.util.ArrayList<String>();
             int cc = 0; boolean seenDiv = false;
-            for (String s2 : new String(bo.toByteArray(), "UTF-8").split("\n")) {
+            for (String s2 : text.split("\n")) {
                 s2 = s2.trim();
                 if (s2.isEmpty() || s2.startsWith("EDITTMP")) continue;
                 if (s2.startsWith("WM\t")) {                                            // custom watermark card: WM\tid\tname
@@ -295,30 +363,57 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     if (at >= 0) {
                         if (stampMode != 100 + at) {                // the list order shifted: follow the ID
                             stampMode = 100 + at;
-                            savePrefs();
+                            if (draw) savePrefs();
                             Logger.log("watermark card index synced -> " + stampMode);
                         }
                     } else {
                         int k = stampMode - 100;                    // gone: fall back to the same slot, else none
                         if (k >= 0 && k < wmIds.size()) wmSel = wmIds.get(k);
                         else { stampMode = 0; wmSel = ""; }
-                        savePrefs();
+                        if (draw) savePrefs();
                         Logger.log("watermark selection reset -> stamp " + stampMode);
                     }
                 }
-                renderOverlay();
+                if (draw) renderOverlay();
             }
             if (!got.isEmpty() && !got.equals(new java.util.ArrayList<String>(names))) {
                 names.clear(); names.addAll(got);
                 customCount = seenDiv ? cc : 0;
                 Logger.log("films pulled from host: " + got.size());
-                applyWantFilm();                       // reselect the persisted film by name now that the list is here
-                renderOverlay();
+                if (draw) applyWantFilm();             // reselect the persisted film by name now that the list is here
+                if (draw) renderOverlay();
             } else if (!got.isEmpty()) {
                 Logger.log("films pulled, unchanged (" + got.size() + ")");
             }
+            return !got.isEmpty();
+        } catch (Throwable t) { Logger.log("films parse fail: " + t); return false; }
+    }
+
+    /** true when the previous session left a film list behind (then the connecting screen may be skipped) */
+    private boolean loadCachedFilmList() {
+        try {
+            String text = getPreferences(MODE_PRIVATE).getString("films_cache_text", "");
+            if (text != null && text.length() > 1) {
+                if (applyFilmList(text, false)) {        // views do not exist yet: onCreate renders when they do
+                    Logger.log("films: using the cached list from prefs (" + names.size() + " films)");
+                    return true;
+                }
+                Logger.log("films: prefs cache rejected");
+            }
+        } catch (Throwable t) { Logger.log("films: prefs cache read fail: " + t); }
+        try {
+            File f = filmsCacheFile();
+            if (!f.isFile() || f.length() < 2) { Logger.log("films: no cache (prefs and file empty)"); return false; }
+            java.io.FileInputStream fi = new java.io.FileInputStream(f);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192]; int n;
+            while ((n = fi.read(b)) > 0) bo.write(b, 0, n);
+            fi.close();
+            String text = new String(bo.toByteArray(), "UTF-8");
+            if (!applyFilmList(text, false)) { Logger.log("films: cached list rejected"); return false; }
+            Logger.log("films: using the cached list from file (" + names.size() + " films)");
             return true;
-        } catch (Throwable t) { Logger.log("films pull fail: " + t); return false; }
+        } catch (Throwable t) { Logger.log("films cache read fail: " + t); return false; }
     }
 
     private static final String[] SCALE_NAMES = {"6MP", "2MP", "24MP", "Phone"};
@@ -335,6 +430,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     static class FBox extends View {
         volatile boolean netReady = true;
+        volatile boolean offline = false;        // main screen shown before the link is up (cached film list)
+        volatile boolean camWarm = false;        // connecting screen: a cached film list is there, so shooting works now
         volatile long verUntil = 0L;             // show build number top-left for ~1s after entry
         volatile int wifiPct = 0;
         volatile int state = 0;
@@ -738,20 +835,46 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
         }
 
+        /** blinking red disc top-left: shots are being taken but the phone link is not up yet */
+        /** blinking red "WAIT": the phone link is not up yet (shots queue on the card until it is).
+         *  Centred under the AF-area / metering glyphs at the top of the screen. */
+        void drawConnectingMark(android.graphics.Canvas cv) {
+            int w = uiW(), h = getHeight();
+            float ih = (h / 19f) * 1.125f;                  // same as the glyph block above it
+            float top = (h / 19f) * 0.45f + ih + h / 90f;   // just below that block
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            if (tf != null) p.setTypeface(tf);
+            p.setColor(0xFFFF2A1A);
+            p.setTextSize(h / 26f);
+            p.setFakeBoldText(true);
+            p.setShadowLayer(3, 1, 2, 0xFF000000);
+            String s = "WAIT";
+            cv.drawText(s, uiX() + (w - p.measureText(s)) / 2f, top + h / 26f, p);
+        }
+
         void drawBoot(android.graphics.Canvas cv) {
             int w = uiW(), h = getHeight();
-            cv.drawColor(0xFF000000);
+            // translucent: the live viewfinder stays visible behind the message (the camera is already open when
+            // the previous session's film list is on the card; on a first connection there is nothing behind yet)
+            cv.drawColor(0x8C000000);
             android.graphics.Paint vp = new android.graphics.Paint(); vp.setAntiAlias(true);
             if (tf != null) vp.setTypeface(tf);
             vp.setTextSize(h / 19f); vp.setColor(0xFFFF9500);
             cv.drawText("#" + BUILD, w * 0.03f, (h / 19f) * 1.25f, vp);
+            android.graphics.Paint tp = new android.graphics.Paint(); tp.setAntiAlias(true);
+            if (tf != null) tp.setTypeface(tf);
+            tp.setTextSize(h / 19f);                               // same size as the bottom two info rows
+            tp.setColor(0xFFFFFFFF);
             if ((System.currentTimeMillis() / 500) % 2 == 0) {      // blink
-                android.graphics.Paint tp = new android.graphics.Paint(); tp.setAntiAlias(true);
-                if (tf != null) tp.setTypeface(tf);
-                tp.setTextSize(h / 19f); tp.setColor(0xFFFFFFFF);   // same size as the bottom two info rows
                 String s = "connecting";
                 float tw = tp.measureText(s);
                 cv.drawText(s, (w - tw) / 2f, h / 2f + (h / 19f) * 0.35f, tp);
+            }
+            if (camWarm) {                                          // a cached film list: the main screen underneath is ready
+                tp.setColor(0xFFFF9500);
+                String s2 = "ANY KEY TO CONTINUE";   // any key takes the notice away and works normally
+                float tw2 = tp.measureText(s2);
+                cv.drawText(s2, (w - tw2) / 2f, h / 2f + (h / 19f) * 1.75f, tp);
             }
         }
         /** ---- global UI framing: model + LCD/EVF display mode --------------------------------
@@ -879,7 +1002,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         public void onDraw(android.graphics.Canvas cv) {
             if (verUntil == 0L) verUntil = System.currentTimeMillis() + 1000;   // 1s window starts at first real draw
-            if (!netReady) { drawBoot(cv); return; }
+            if (!netReady && !offline) { drawBoot(cv); return; }
+            if (!netReady) {                          // shooting on the cached list while the link comes up: blinking red marker
+                if ((System.currentTimeMillis() / 500) % 2 == 0) drawConnectingMark(cv);   // under the AF / metering glyphs
+                postInvalidateDelayed(500);
+            }
             if (licOpen) { drawLicenses(cv); return; }   // full-screen licences page overrides everything
             if (logOpen) { drawLog(cv); return; }        // full-screen log viewer (long-press UP)
             if (init) { drawInit(cv); return; }          // empty-card setup prompt (live preview stays visible)
@@ -1280,6 +1407,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private long sDump = 0;                        // throttled full parameter dump in S mode
     private volatile long captureStart = 0;
     private volatile boolean netReady = false;
+    private volatile boolean offlineShoot = false;   // the user left the connecting screen on the cached film list; the link keeps coming up behind
+    private boolean hasCachedFilms = false;         // a film list from the previous session is on the card
+    private volatile boolean camWarm = false;       // cached list present: the camera is opened at once so the firmware hands the shutter to the app
+                                                   // while the screen still shows "connecting"; only a press switches to the main screen
     private android.view.SurfaceHolder pendingHolder;
     private long bootStart = 0;
 
@@ -1307,6 +1438,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         logRootCheck();
         ensureCardDirs();   // create DCIM before any write/first-still path runs
         applyKeymap();   // resolve the per-model key bindings (A6000 fallback) before any key event
+        hasCachedFilms = false;                  // resolved after discoverFilms(), which clears the list
+        // (the cached film list is loaded further down, after discoverFilms())
         // runtime permissions (targetSdk 24+): camera + storage must be granted dynamically
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             String[] need = {
@@ -1405,7 +1538,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         onStampModeChanged();   // arm the H/2 pair capture if that mode was restored
 
-        discoverFilms();
+        discoverFilms();                         // clears the film list: the cached list must be loaded AFTER it
+        hasCachedFilms = loadCachedFilmList();   // the previous session's film list: lets shooting start before the link is back
+        // With the cached list the camera is opened right away (the firmware only delivers the shutter key to an
+        // app that holds the camera), but the screen stays on "connecting" until the user presses the shutter.
+        camWarm = hasCachedFilms;
+        if (fbox != null) fbox.camWarm = camWarm;   // the connecting screen then says that shooting works right away
         if (sel < 0 || sel >= totalSel() || sel == divSel()) sel = names.isEmpty() ? 0 : NSPECIAL;
         applyWantFilm();
         hud.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -1504,7 +1642,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     public void surfaceChanged(SurfaceHolder h, int format, int width, int height) {
         pendingHolder = h;
-        if (netReady) startCamera(h);
+        if (netReady || camWarm) startCamera(h);
     }
 
     public void surfaceDestroyed(SurfaceHolder h) {
@@ -1925,6 +2063,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private final java.util.Set<String> sentPaths = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
     private final java.util.Set<String> failedPaths = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    // uploads that failed, kept as the original jobs: a retry must use the film and stamp mode of the moment the
+    // shot was taken, not whatever is selected when the link finally comes up
+    private final java.util.ArrayList<Job> retryJobs = new java.util.ArrayList<Job>();
     private volatile long cutoffTime = 0;      // ignore anything not newer than the last photo before launch
     private volatile boolean watching = false;
     private volatile long watchUntil = 0;
@@ -1951,12 +2092,29 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     /** Called after each shot. Scans briefly (only while a shot is being processed),
      *  uploading new photos one at a time; stays idle the rest of the time so it never
      *  competes with focus/shutter. */
+    /** leave the connecting screen before the link is up. Only with the film list of the previous session:
+     *  the first ever connection has nothing to shoot with, so it cannot be skipped. */
+    /** take the "connecting" notice away: the main screen underneath is live from now on, the link keeps coming up */
+    private void dismissConnectScreen() {
+        if (netReady || offlineShoot) return;
+        offlineShoot = true;
+        if (fbox != null) fbox.offline = true;
+        Logger.log("offline: connecting notice dismissed by a key, main screen live (" + names.size() + " films)");
+        renderOverlay(); renderHud();
+        if (fbox != null) fbox.postInvalidate();
+    }
+
     private void triggerWatch() {
-        if (!failedPaths.isEmpty()) {           // a new shot re-arms failed uploads for retry
-            sentPaths.removeAll(failedPaths);
-            failedPaths.clear();
-            Logger.log("watcher: re-armed failed uploads");
+        synchronized (retryJobs) {
+            // Only once the link is really up: while it is still down every retry would just time out again and
+            // hold the upload thread, so the jobs wait here (each with the film of its own shot).
+            if (netReady && !retryJobs.isEmpty()) {
+                for (Job j : retryJobs) enqueueQuiet(j);
+                Logger.log("watcher: link is up, re-queued " + retryJobs.size() + " failed upload(s) for retry");
+                retryJobs.clear();
+            }
         }
+        if (netReady) failedPaths.clear();      // their files are no longer "failed", the jobs carry them
         watchUntil = System.currentTimeMillis() + 8000;
         if (watching) return;
         watching = true;
@@ -2127,6 +2285,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Logger.log("avindex query: " + t);
             return null;
         }
+    }
+
+    private void enqueueQuiet(Job j) {
+        synchronized (queue) { queue.add(j); queue.notifyAll(); }
     }
 
     private void enqueue(Job j) {
@@ -2345,11 +2507,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         else {
             failedPaths.add(j.src.getAbsolutePath());
             if (j.src2 != null) failedPaths.add(j.src2.getAbsolutePath());
+            synchronized (retryJobs) { if (!retryJobs.contains(j)) retryJobs.add(j); }
             if (j.pair) handler.post(new Runnable() { public void run() {   // re-arm the pair for retry
                 pairStaged = 0; pair0File = null; pair0Film = -1; refreshPair();
             }});
-            Logger.log("grade: mark failed for retry " + j.src.getName());
-            forceWifiReconnect();                      // any upload failure -> bounce wifi and reconnect
+            Logger.log("grade: mark failed for retry " + j.src.getName() + " (kept with film#" + j.filmIdx + ")");
+            if (netReady) forceWifiReconnect();        // any upload failure -> bounce wifi and reconnect (not while the link is still coming up: the loop already retries)
         }
         if (true) { return; }
         try {
@@ -2917,8 +3080,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) capWake();
             return true;
         }
-        if (!netReady) return true;   // boot screen: nothing operable until WiFi is up
         int scan = e.getScanCode();
+        if (!netReady && !offlineShoot) {
+            // "connecting" is only a notice laid over the main screen, it blocks nothing. With the previous
+            // session's film list on the card ANY key takes it away and then does what it always does (half
+            // press focuses, full press shoots, Fn opens the film list...) while the link comes up behind.
+            // Without that list there is nothing to shoot with, so on a first connection the notice stays.
+            if (!camWarm) return true;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) dismissConnectScreen();
+            // fall through: the same press is handled by the normal path below
+        }
         if (fbox != null && fbox.licOpen) {   // licences page owns the keyboard for BOTH actions (before any other arm)
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
                 licensesKey(scan, 0);          // ↑/↓ scroll, Fn/MENU close (non-NEX)
