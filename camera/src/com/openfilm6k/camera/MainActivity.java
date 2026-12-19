@@ -102,7 +102,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         for (String m : new String[]{"ILCE-7", "ILCE-7R", "ILCE-7S", "ILCE-7M2", "ILCE-7RM2", "ILCE-7SM2"})
             KEYMAPS.put(normModel(m), KM_A7M2);
         KEYMAPS.put(normModel("NEX-5R"), KM_NEX5R);
-        KEYMAPS.put(normModel("DSC-RX100M3"), KM_RX100);
+        // the RX100 family up to the RX100 V shares one key layout (RX100, II, III, IV, V);
+        // the RX100 VA (DSC-RX100M5A) and later models are not part of this list
+        for (String m : new String[]{"DSC-RX100", "DSC-RX100M2", "DSC-RX100M3", "DSC-RX100M4", "DSC-RX100M5"})
+            KEYMAPS.put(normModel(m), KM_RX100);
         KEYMAPS.put(normModel("ILCE-5000"), KM_A5000);
     }
     static KeyMap km = KM_A6000;                                     // active map (A6000 until applyKeymap)

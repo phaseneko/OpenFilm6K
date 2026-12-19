@@ -2539,13 +2539,32 @@ java.io.FileOutputStream fo = new java.io.FileOutputStream(graded);
             if (bm == null) return photo;
             if (!bm.isMutable()) bm = bm.copy(android.graphics.Bitmap.Config.ARGB_8888, true);   // Canvas needs a mutable bitmap
             android.graphics.Canvas cv = new android.graphics.Canvas(bm);
-            float ts = Math.max(17f, bm.getWidth() * 2 / 85f);   // 2/3 * 6/5 of the original
+            // A film date back prints along the LONG side of the frame: a portrait shot is just the same
+            // landscape frame turned 90 deg, so the stamp runs up the long edge instead of lying on the
+            // short bottom edge. (normalizeOrientation has already baked the rotation into the pixels.)
+            int bw = bm.getWidth(), bh = bm.getHeight();
+            boolean portrait = bh > bw;
+            float ts = Math.max(17f, Math.max(bw, bh) * 2 / 85f);   // 2/3 * 6/5 of the original, from the long side
             float m = ts * 0.9f;
-            if (s1 != null) {
-                String t = s1.equals("@DATE") ? exifDate(exifSrc) : s1;
-                drawSegTokens(cv, t, m, bm.getHeight() - m, false, ts);
+            if (portrait) {
+                // turn the canvas so the drawing coordinates see the landscape frame: (x,y) -> (y, bh - x)
+                // text then starts at the bottom-right corner and reads bottom-to-top along the long (right) edge
+                cv.save();
+                cv.translate(0, bh);
+                cv.rotate(-90);
+                if (s1 != null) {
+                    String t = s1.equals("@DATE") ? exifDate(exifSrc) : s1;
+                    drawSegTokens(cv, t, m, bw - m, false, ts);
+                }
+                if (s2 != null) drawSegTokens(cv, s2, bh - m, bw - m, true, ts);
+                cv.restore();
+            } else {
+                if (s1 != null) {
+                    String t = s1.equals("@DATE") ? exifDate(exifSrc) : s1;
+                    drawSegTokens(cv, t, m, bh - m, false, ts);
+                }
+                if (s2 != null) drawSegTokens(cv, s2, bw - m, bh - m, true, ts);
             }
-            if (s2 != null) drawSegTokens(cv, s2, bm.getWidth() - m, bm.getHeight() - m, true, ts);
             // temp stays in our own cache: writing it next to the photo used to litter the user's
             // scenes folder (and the scene dropdown listed it as ".stamped_src")
             String tag = Integer.toHexString((photo.getAbsolutePath() + "|" + exifSrc.getAbsolutePath()).hashCode());
@@ -2555,6 +2574,7 @@ java.io.FileOutputStream fo = new java.io.FileOutputStream(graded);
             fo.close();
             return tmp;
         } catch (Throwable t) {
+            Engine.dbg("stamp pre ex " + t);
             MainActivity.say("stamp pre ex " + t);
             return photo;
         }
