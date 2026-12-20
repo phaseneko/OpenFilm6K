@@ -435,6 +435,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         volatile boolean netReady = true;
         volatile boolean offline = false;        // main screen shown before the link is up (cached film list)
         volatile boolean camWarm = false;        // connecting screen: a cached film list is there, so shooting works now
+        volatile boolean offlineMode = false;    // shoot-then-upload mode: the WAIT marker becomes the pending count
+        volatile int pendingCount = 0;
+        volatile boolean holdBarOn = false;      // centre-key long-press progress (drawn under the pending count)
+        volatile float holdBar = 0f;
+        volatile boolean uploadScreen = false;   // black manual-upload page (offline mode)
+        volatile int upDone = 0, upTotal = 0;
         volatile long verUntil = 0L;             // show build number top-left for ~1s after entry
         volatile int wifiPct = 0;
         volatile int state = 0;
@@ -843,16 +849,89 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
          *  Centred under the AF-area / metering glyphs at the top of the screen. */
         void drawConnectingMark(android.graphics.Canvas cv) {
             int w = uiW(), h = getHeight();
-            float ih = (h / 19f) * 1.125f;                  // same as the glyph block above it
-            float top = (h / 19f) * 0.45f + ih + h / 90f;   // just below that block
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             if (tf != null) p.setTypeface(tf);
             p.setColor(0xFFFF2A1A);
-            p.setTextSize(h / 26f);
+            p.setTextSize(h / 22f);
             p.setFakeBoldText(true);
             p.setShadowLayer(3, 1, 2, 0xFF000000);
             String s = "WAIT";
-            cv.drawText(s, uiX() + (w - p.measureText(s)) / 2f, top + h / 26f, p);
+            float tw = p.measureText(s);
+            cv.drawText(s, uiX() + w - w * 0.03f - tw, (h / 19f) * 1.25f, p);
+        }
+
+        /** offline (shoot-then-upload) mode: the pending-upload number (only the digits, slightly smaller,
+         *  in a frame) where the WAIT marker normally sits; while the centre key is held a small progress
+         *  bar fills just below the frame */
+        /** top-right link marker: offline mode shows the pending count, otherwise the blinking WAIT */
+        void drawLinkMark(android.graphics.Canvas cv) {
+            if (offlineMode) drawPending(cv);
+            else if ((System.currentTimeMillis() / 500) % 2 == 0) drawConnectingMark(cv);
+        }
+
+        void drawPending(android.graphics.Canvas cv) {
+            int w = uiW(), h = getHeight();
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            if (tf != null) p.setTypeface(tf);
+            float sz = h / 22f;
+            p.setTextSize(sz);
+            p.setColor(0xFFFFFFFF);
+            p.setShadowLayer(3, 1, 2, 0xFF000000);
+            String txt = String.valueOf(pendingCount);
+            float tw = p.measureText(txt);
+            float rr = sz * 0.42f;
+            float total = rr * 2f + rr * 0.9f + tw;
+            float x = uiX() + w - w * 0.03f - total;
+            float y = (h / 19f) * 1.25f;
+            float lcy = y - sz * 0.34f;
+            android.graphics.Paint ring = new android.graphics.Paint();
+            ring.setAntiAlias(true); ring.setStyle(android.graphics.Paint.Style.STROKE);
+            ring.setStrokeWidth(Math.max(2f, sz * 0.11f)); ring.setColor(0xFFFFFFFF);
+            cv.drawCircle(x + rr, lcy, rr, ring);
+            android.graphics.Paint lamp = new android.graphics.Paint();
+            lamp.setAntiAlias(true); lamp.setColor(0xFFFF9500);
+            cv.drawCircle(x + rr, lcy, rr * 0.62f, lamp);
+            cv.drawText(txt, x + rr * 2f + rr * 0.9f, y, p);
+            if (holdBarOn) {
+                float hbw = total, hbh = sz * 0.30f, hbx = x, hby = y + sz * 0.35f;
+                android.graphics.Paint hb = new android.graphics.Paint();
+                hb.setAntiAlias(true); hb.setStyle(android.graphics.Paint.Style.STROKE); hb.setStrokeWidth(2); hb.setColor(0xFFFFFFFF);
+                cv.drawRect(hbx, hby, hbx + hbw, hby + hbh, hb);
+                android.graphics.Paint f = new android.graphics.Paint();
+                f.setColor(0xFFFF9500);
+                cv.drawRect(hbx + 2, hby + 2, hbx + 2 + (hbw - 4) * Math.max(0f, Math.min(1f, holdBar)), hby + hbh - 2, f);
+            }
+        }
+
+        /** full-screen black manual-upload page: title, overall progress bar, "menu exits" hint */
+        void drawUploadScreen(android.graphics.Canvas cv) {
+            int w = uiW(), h = getHeight();
+            cv.drawColor(0xFF000000);
+            android.graphics.Paint tp = new android.graphics.Paint();
+            tp.setAntiAlias(true);
+            tp.setShadowLayer(3, 1, 2, 0xFF000000);
+            float chh = h / 19f;
+            android.graphics.Paint up = new android.graphics.Paint(tp);
+            float uch = chh * 0.85f;
+            if (tf != null) { up.setTypeface(tf); up.setTextSize(uch); } else up.setTextSize(chh * 0.7f);
+            up.setColor(0xFFFFFFFF);
+            String t = "DEVELOPING " + upDone + "/" + Math.max(0, upTotal);
+            float uw = up.measureText(t);
+            float uy = h * 0.42f;
+            cv.drawText(t, (w - uw) / 2f, uy, up);
+            float frac = 0f;
+            if (upTotal > 0) frac = Math.max(0f, Math.min(1f, (upDone + (progress > 0f ? progress : 0f)) / (float) upTotal));
+            android.graphics.Paint bar = new android.graphics.Paint();
+            bar.setAntiAlias(true);
+            bar.setStyle(android.graphics.Paint.Style.STROKE);
+            bar.setStrokeWidth(2);
+            bar.setColor(0xFFFFFFFF);
+            float bx = w * 0.15f, bw = w * 0.70f, by = uy + uch * 0.45f, bh = chh * 0.55f;
+            cv.drawRect(bx, by, bx + bw, by + bh, bar);
+            android.graphics.Paint fill = new android.graphics.Paint();
+            fill.setColor(0xFFFF9500);
+            cv.drawRect(bx + 2, by + 2, bx + 2 + (bw - 4) * frac, by + bh - 2, fill);
+            postInvalidateDelayed(120);
         }
 
         void drawBoot(android.graphics.Canvas cv) {
@@ -874,10 +953,34 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 cv.drawText(s, (w - tw) / 2f, h / 2f + (h / 19f) * 0.35f, tp);
             }
             if (camWarm) {                                          // a cached film list: the main screen underneath is ready
-                tp.setColor(0xFFFF9500);
-                String s2 = "ANY KEY TO CONTINUE";   // any key takes the notice away and works normally
-                float tw2 = tp.measureText(s2);
-                cv.drawText(s2, (w - tw2) / 2f, h / 2f + (h / 19f) * 1.75f, tp);
+                // the two hint lines below the big "connecting": small English text, spaced apart
+                android.graphics.Paint sp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                if (tf != null) sp.setTypeface(tf); else sp.setTypeface(android.graphics.Typeface.DEFAULT);
+                float szs = h / 30f;
+                sp.setTextSize(szs);
+                sp.setShadowLayer(3, 1, 2, 0xFF000000);
+                sp.setColor(0xFFFF9500);
+                String s2 = "Any key to skip";   // any key takes the notice away and works normally
+                float tw2 = sp.measureText(s2);
+                float y1s = h / 2f + (h / 19f) * 1.35f;
+                cv.drawText(s2, (w - tw2) / 2f, y1s, sp);
+                // centre key = round lamp glyph: press it to enter the offline (shoot-then-upload) mode
+                String s3 = "Offline Mode";
+                float rr = szs * 0.42f;
+                float tw3 = sp.measureText(s3);
+                float total3 = rr * 2f + rr * 0.9f + tw3;
+                float x3 = (w - total3) / 2f;
+                float y2s = y1s + szs * 1.70f;
+                float lcy = y2s - szs * 0.34f;
+                android.graphics.Paint ring = new android.graphics.Paint();
+                ring.setAntiAlias(true); ring.setStyle(android.graphics.Paint.Style.STROKE);
+                ring.setStrokeWidth(Math.max(2f, szs * 0.11f)); ring.setColor(0xFFFFFFFF);
+                cv.drawCircle(x3 + rr, lcy, rr, ring);
+                android.graphics.Paint lamp = new android.graphics.Paint();
+                lamp.setAntiAlias(true); lamp.setColor(0xFFFF9500);
+                cv.drawCircle(x3 + rr, lcy, rr * 0.62f, lamp);
+                sp.setColor(0xFFFFFFFF);
+                cv.drawText(s3, x3 + rr * 2f + rr * 0.9f, y2s, sp);
             }
         }
         /** ---- global UI framing: model + LCD/EVF display mode --------------------------------
@@ -1005,11 +1108,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         public void onDraw(android.graphics.Canvas cv) {
             if (verUntil == 0L) verUntil = System.currentTimeMillis() + 1000;   // 1s window starts at first real draw
+            if (uploadScreen) { drawUploadScreen(cv); return; }
             if (!netReady && !offline) { drawBoot(cv); return; }
-            if (!netReady) {                          // shooting on the cached list while the link comes up: blinking red marker
-                if ((System.currentTimeMillis() / 500) % 2 == 0) drawConnectingMark(cv);   // under the AF / metering glyphs
-                postInvalidateDelayed(500);
-            }
+            if (!netReady) postInvalidateDelayed(500);
             if (licOpen) { drawLicenses(cv); return; }   // full-screen licences page overrides everything
             if (logOpen) { drawLog(cv); return; }        // full-screen log viewer (long-press UP)
             if (init) { drawInit(cv); return; }          // empty-card setup prompt (live preview stays visible)
@@ -1020,7 +1121,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 if (menuLines2 != null) drawMenu2(cv); else drawMenu(cv);
                 return;
             }
-            if (hideAf) return;   // countdown on screen: no focus area / grid
+            if (hideAf) { if (!netReady) drawLinkMark(cv); return; }   // countdown on screen: no focus area / grid
             int w = uiW(), h = getHeight();   // NEX: confine the whole overlay to the left-anchored preview width
             if (info) {           // debug info screen: opaque black with a block of text, any key returns
                 cv.drawColor(0xFF000000);
@@ -1077,6 +1178,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 final int over = (km == KM_RX100) ? 4 : 0;   // overlap the real preview bottom (already black)
                 cv.drawRect(0, phw - bar, w, phw + over, wp);
             }
+            if (!netReady) drawLinkMark(cv);        // top-right link marker: drawn AFTER the H/W masks so it stays visible
             if (pairDisp >= 0 && pairBlink) {       // H/2: blinking "[ 1 ]" / "[ 2 ]" frame counter (brackets rotated 90 deg)
                 android.graphics.Paint pp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 if (tf != null) pp.setTypeface(tf);
@@ -1322,10 +1424,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         final File src; final int filmIdx;
         final File src2; final int filmIdx2; final boolean pair;   // H/2: two-frame batch
         final boolean init;                                        // empty-card setup shot: fixed CC-200 + date, no frames/post
+        int stampMode, printInfo;                                  // the stamp settings at shutter time (offline upload uses them later)
+        String post = "", wm = "";
         Job(File s, int f) { this(s, f, null, -1, false, false); }
         Job(File s, int f, boolean init) { this(s, f, null, -1, false, init); }
         Job(File s, int f, File s2, int f2, boolean p) { this(s, f, s2, f2, p, false); }
         Job(File s, int f, File s2, int f2, boolean p, boolean init) { src = s; filmIdx = f; src2 = s2; filmIdx2 = f2; pair = p; this.init = init; }
+        void snap(Shot sh) { stampMode = sh.mode; printInfo = sh.pinfo; post = sh.post; wm = sh.wm; }
     }
     private final LinkedList<Job> queue = new LinkedList<Job>();
     private int done = 0;
@@ -1340,9 +1445,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     /** one shutter press: the film AND the stamp mode as they were at that instant. The watcher must use
      *  THESE, never the live selection, otherwise a film/mode change before the file is picked up (or a
      *  foreign jpg landing in DCIM) misattributes the film and the H/2 pair. */
-    private static final class Shot { final int film, mode; final boolean init; final long at;
-        Shot(int f, int m) { this(f, m, false); }
-        Shot(int f, int m, boolean init) { film = f; mode = m; this.init = init; at = System.currentTimeMillis(); } }
+    private static final class Shot { final int film, mode, pinfo; final String post, wm; final boolean init; final long at;
+        Shot(int f, int m) { this(f, m, 0, "", "", false); }
+        Shot(int f, int m, boolean init) { this(f, m, 0, "", "", init); }
+        Shot(int f, int m, int pinfo, String post, String wm) { this(f, m, pinfo, post, wm, false); }
+        Shot(int f, int m, int pinfo, String post, String wm, boolean init) {
+            film = f; mode = m; this.pinfo = pinfo; this.post = post == null ? "" : post; this.wm = wm == null ? "" : wm;
+            this.init = init; at = System.currentTimeMillis();
+        } }
     private final LinkedList<Shot> shots = new LinkedList<Shot>();
     private volatile boolean pairBlinkOn = true;
     private int pairOwner = -1;                      // the pair mode (8/9) the in-memory pair belongs to, -1 = none
@@ -1561,6 +1671,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         gradeThread.setDaemon(true);
         gradeThread.start();
         initWatchBaseline();
+        loadPendingJobs();
         bootWifi();
     }
 
@@ -1885,7 +1996,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         shooting = true;
         // film locked at shutter press; a FIFO keeps per-shot films even if the user
         // changes the film before the watcher picks the file up (needed for H/2 pairs)
-        synchronized (shots) { shots.add(new Shot(resolveSel(sel), stampMode)); }
+        synchronized (shots) { shots.add(new Shot(resolveSel(sel), stampMode, printInfo, postStr(), wmSel)); }
         if (isPairMode()) {
             boolean firstOfPair = (pairSlot == PAIR_FRAME1);
             if (stampMode == 9) {
@@ -1934,6 +2045,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private String postStr() {
+        if (postSel.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String c : postSel) { if (sb.length() > 0) sb.append(','); sb.append(c); }
+        return sb.toString();
+    }
     private boolean isPairMode() { return stampMode == 8 || stampMode == 9; }
     private String pairModeName() { return stampMode == 8 ? "half" : "double"; }
 
@@ -2158,11 +2275,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                                     pairStaged = 0; pairOwner = -1;
                                     if (om >= 0) clearPairState(om);         // pair consumed
                                     Logger.log("watcher: pair frame2 " + f.getName() + " -> batch");
-                                    enqueue(new Job(f0, film0, f, film, true));
+                                    Job pj = new Job(f0, film0, f, film, true); pj.snap(sh);
+                                    enqueue(pj);
                                 }
                             } else {
                                 Logger.log("watcher: enqueue " + f.getName() + " " + size + "B film#" + film);
-                                enqueue(new Job(f, film, sh.init));
+                                Job wj = new Job(f, film, sh.init); wj.snap(sh);
+                                enqueue(wj);
                             }
                             pendPath = null; pendSize = -1;
                             watchUntil = System.currentTimeMillis() + 8000;   // keep alive for the burst
@@ -2295,10 +2414,218 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void enqueue(Job j) {
+        if (offlineMode) { addPendingJob(j); return; }   // shoot-then-upload: keep it on the card until the manual upload
         synchronized (queue) {
             queue.add(j);
             setStatus("queued " + queue.size());
             queue.notifyAll();
+        }
+    }
+
+    // ---- shoot-then-upload (offline) mode: persisted pending jobs + manual upload page ----
+
+    private static final String PK_PENDING = "pending_jobs";
+    private volatile boolean offlineMode = false;     // 拍完传: no Wi-Fi while shooting; centre-key long-press uploads
+    private final java.util.ArrayList<Job> pendingJobs = new java.util.ArrayList<Job>();
+    private volatile boolean uploadScreen = false;    // black upload progress page
+    private volatile int uploadGen = 0, uploadTotal = 0, uploadDone = 0;
+    private volatile boolean uploadAbort = false;
+
+    private int pendingCount() { synchronized (pendingJobs) { return pendingJobs.size(); } }
+
+    private void updatePendingUi() {
+        final int n = pendingCount();
+        handler.post(new Runnable() { public void run() { if (fbox != null) { fbox.pendingCount = n; fbox.postInvalidate(); } }});
+    }
+
+    private void savePendingJobs() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            synchronized (pendingJobs) {
+                for (Job j : pendingJobs) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(j.src.getAbsolutePath()).append('\t').append(j.filmIdx)
+                      .append('\t').append(j.src2 == null ? "" : j.src2.getAbsolutePath()).append('\t').append(j.filmIdx2)
+                      .append('\t').append(j.pair ? "1" : "0").append('\t').append(j.init ? "1" : "0")
+                      .append('\t').append(j.stampMode).append('\t').append(j.printInfo)
+                      .append('\t').append(j.post == null ? "" : j.post).append('\t').append(j.wm == null ? "" : j.wm);
+                }
+            }
+            getPreferences(MODE_PRIVATE).edit().putString(PK_PENDING, sb.toString()).commit();
+        } catch (Throwable t) { Logger.log("pending: save EX " + t); }
+        updatePendingUi();
+    }
+
+    private void loadPendingJobs() {
+        synchronized (pendingJobs) {
+            pendingJobs.clear();
+            try {
+                String s = getPreferences(MODE_PRIVATE).getString(PK_PENDING, "");
+                if (s != null && s.length() > 0) {
+                    for (String line : s.split("\n")) {
+                        if (line.length() == 0) continue;
+                        String[] t = line.split("\t", -1);
+                        if (t.length < 10) continue;
+                        File src = new File(t[0]);
+                        if (!src.isFile()) continue;                       // deleted on the card -> drop
+                        File src2 = t[2].length() == 0 ? null : new File(t[2]);
+                        if (src2 != null && !src2.isFile()) continue;
+                        Job j = new Job(src, Integer.parseInt(t[1]), src2, Integer.parseInt(t[3]), "1".equals(t[4]), "1".equals(t[5]));
+                        j.stampMode = Integer.parseInt(t[6]); j.printInfo = Integer.parseInt(t[7]);
+                        j.post = t[8]; j.wm = t[9];
+                        pendingJobs.add(j);
+                    }
+                }
+            } catch (Throwable t) { Logger.log("pending: load EX " + t); }
+        }
+        Logger.log("pending: loaded " + pendingCount() + " job(s)");
+        updatePendingUi();
+    }
+
+    private void addPendingJob(Job j) {
+        synchronized (pendingJobs) { pendingJobs.add(j); }
+        Logger.log("pending: queued " + j.src.getName() + " (" + pendingCount() + " pending)");
+        savePendingJobs();
+        setStatus("pending " + pendingCount());
+    }
+
+    private void removePending(Job j) {
+        boolean removed;
+        synchronized (pendingJobs) { removed = pendingJobs.remove(j); }
+        if (removed) savePendingJobs(); else updatePendingUi();
+    }
+
+    private void enterOfflineMode() {
+        if (offlineMode) return;
+        offlineMode = true;
+        offlineShoot = true;
+        if (fbox != null) { fbox.offline = true; fbox.offlineMode = true; fbox.netReady = false; fbox.postInvalidate(); }
+        Logger.log("offline: shoot-then-upload mode selected (" + names.size() + " films, " + pendingCount() + " pending)");
+        new Thread(new Runnable() { public void run() {
+            try {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getSystemService("wifi");
+                if (wm != null && wm.isWifiEnabled()) { wm.setWifiEnabled(false); Logger.log("offline: wifi disabled"); }
+            } catch (Throwable t) { Logger.log("offline: wifi off EX " + t); }
+        }}, "offwifi").start();
+        renderOverlay(); renderHud();
+        if (fbox != null) fbox.postInvalidate();
+    }
+
+    // centre-key long-press on the main screen (offline mode) -> manual upload page
+    private static final long HOLD_UPLOAD_MS = 800;
+    private boolean holdHeld = false, holdFired = false;
+    private long holdStartAt = 0;
+    private final Runnable holdTick = new Runnable() {
+        public void run() {
+            if (!holdHeld) return;
+            long dt = System.currentTimeMillis() - holdStartAt;
+            float f = Math.min(1f, dt / (float) HOLD_UPLOAD_MS);
+            if (fbox != null) { fbox.holdBarOn = true; fbox.holdBar = f; fbox.postInvalidate(); }
+            if (dt >= HOLD_UPLOAD_MS) {
+                holdHeld = false; holdFired = true;
+                if (fbox != null) { fbox.holdBarOn = false; fbox.postInvalidate(); }
+                Logger.log("offline: centre long-press -> upload screen");
+                startOfflineUpload();
+                return;
+            }
+            handler.postDelayed(this, 40);
+        }
+    };
+
+    private boolean isUploadActive(int gen) { return uploadScreen && uploadGen == gen && !uploadAbort; }
+
+    private void startOfflineUpload() {
+        int n = pendingCount();
+        if (n <= 0) { setStatus("pending 0"); return; }
+        uploadTotal = n; uploadDone = 0; uploadAbort = false;
+        final int gen = ++uploadGen;
+        uploadScreen = true;
+        if (fbox != null) { fbox.uploadScreen = true; fbox.upDone = 0; fbox.upTotal = uploadTotal; fbox.progress = -1f; fbox.doneUntil = 0L; fbox.postInvalidate(); }
+        Logger.log("upload-screen: enter (" + uploadTotal + " pending)");
+        new Thread(new Runnable() { public void run() { runOfflineUpload(gen); } }, "offline-upload").start();
+    }
+
+    private void abortUploadScreen() {
+        if (!uploadScreen) return;
+        uploadAbort = true; uploadGen++;
+        uploadScreen = false;
+        Logger.log("upload-screen: exited by MENU");
+        handler.post(new Runnable() { public void run() {
+            if (fbox != null) { fbox.uploadScreen = false; fbox.progress = -1f; fbox.doneUntil = 0L; fbox.postInvalidate(); }
+        }});
+        new Thread(new Runnable() { public void run() {
+            try {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getSystemService("wifi");
+                if (wm != null && wm.isWifiEnabled()) { wm.setWifiEnabled(false); Logger.log("upload-screen: wifi disabled (abort)"); }
+            } catch (Throwable t) { Logger.log("upload-screen: wifi off EX " + t); }
+        }}, "offwifi").start();
+    }
+
+    private void publishUpload(final int gen) {
+        if (!isUploadActive(gen)) return;
+        handler.post(new Runnable() { public void run() {
+            if (fbox != null && uploadScreen) { fbox.upDone = uploadDone; fbox.upTotal = uploadTotal; fbox.postInvalidate(); }
+        }});
+    }
+
+    /** manual upload (offline mode): connect Wi-Fi, upload every pending photo, turn Wi-Fi off, leave the page */
+    private void runOfflineUpload(int gen) {
+        boolean allOk = false; int failed = 0;
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getSystemService("wifi");
+            try { if (wm != null) wm.setWifiEnabled(true); } catch (Throwable t) { Logger.log("upload-screen: wifi on EX " + t); }
+            Logger.log("upload-screen: wifi enabling");
+            long t0 = System.currentTimeMillis();
+            boolean net = false;
+            while (isUploadActive(gen) && System.currentTimeMillis() - t0 < 30000) {
+                if (wifiUsable(wm) && hostPingOk(wm)) { net = true; break; }
+                try { Thread.sleep(250); } catch (InterruptedException e) { break; }
+            }
+            Logger.log("upload-screen: net=" + net + " (" + (System.currentTimeMillis() - t0) + "ms)");
+            if (net) {
+                java.util.ArrayList<Job> list;
+                synchronized (pendingJobs) { list = new java.util.ArrayList<Job>(pendingJobs); }
+                for (int i = 0; i < list.size() && isUploadActive(gen); i++) {
+                    Job j = list.get(i);
+                    if (j.src == null || !j.src.isFile()) { removePending(j); uploadDone++; publishUpload(gen); continue; }
+                    Logger.log("upload-screen: upload " + j.src.getName() + " (" + (i + 1) + "/" + list.size() + ")");
+                    boolean ok = false;
+                    for (int attempt = 0; attempt < 2 && !ok && isUploadActive(gen); attempt++) {
+                        long s0 = System.currentTimeMillis();
+                        grading = true;
+                        try {
+                            ok = j.pair ? gradePairViaPhone(j)
+                                        : gradeViaPhone(j, (j.filmIdx >= 0 && j.filmIdx < names.size()) ? names.get(j.filmIdx) : ("#" + j.filmIdx), s0);
+                        } catch (Throwable t) { Logger.log("upload-screen: EX " + t); ok = false; }
+                        grading = false;
+                        if (!ok && attempt == 0) { try { Thread.sleep(800); } catch (InterruptedException e) { break; } }
+                    }
+                    if (ok) {
+                        removePending(j); uploadDone++; publishUpload(gen);
+                        Logger.log("upload-screen: ok " + j.src.getName() + " (" + uploadDone + "/" + uploadTotal + ")");
+                    } else {
+                        failed++;
+                        Logger.log("upload-screen: FAILED " + j.src.getName());
+                        break;
+                    }
+                }
+                allOk = failed == 0;
+            } else failed = -1;
+        } catch (Throwable t) { Logger.log("upload-screen EX " + t); }
+        final boolean okFinal = allOk;
+        boolean active = isUploadActive(gen);
+        Logger.log("upload-screen: finish ok=" + okFinal + " failed=" + failed + " done=" + uploadDone + "/" + uploadTotal + " active=" + active);
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getSystemService("wifi");
+            if (wm != null && wm.isWifiEnabled()) { wm.setWifiEnabled(false); Logger.log("upload-screen: wifi disabled"); }
+        } catch (Throwable t) { Logger.log("upload-screen: wifi off EX " + t); }
+        if (active) {
+            uploadScreen = false;
+            handler.post(new Runnable() { public void run() {
+                if (fbox != null) { fbox.uploadScreen = false; fbox.progress = -1f; fbox.doneUntil = 0L; fbox.postInvalidate(); }
+                Logger.log("upload-screen: exit (" + uploadDone + "/" + uploadTotal + ")");
+                setStatus(okFinal ? "uploaded " + uploadDone : "upload incomplete " + uploadDone + "/" + uploadTotal);
+            }});
         }
     }
 
@@ -2319,6 +2646,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private Thread gradeThread;
 
     private boolean gradeViaPhone(Job j, String fname, long t0) {
+        final int jm = j.stampMode, jpi = j.printInfo;
+        final String jpost = j.post == null ? "" : j.post, jwm = j.wm == null ? "" : j.wm;
         String gname = gnameFor(j.src, j.filmIdx);
         String pack = packOf(j.filmIdx);
         java.net.HttpURLConnection conn = null;
@@ -2331,37 +2660,33 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 stampTxt = "@DATE";                                     // setup shot: fixed date watermark, no frame, no post
             } else {
                 String exposure = shutterText() + " " + "F" + apertureText() + " ISO" + stampIso(j.src);
-                if (printInfo == 1) stampTxt = "@DATE";                     // D: date
-                else if (printInfo == 2) stampTxt = exposure;               // E: exposure
-                else if (printInfo == 3) { stampTxt = "@DATE"; stamp2Txt = exposure; }   // DE
-                else if (printInfo == 4) stampTxt = pack;                   // F: film name
-                else if (printInfo == 5) { stampTxt = pack; stamp2Txt = exposure; }       // FE
+                if (jpi == 1) stampTxt = "@DATE";                     // D: date
+                else if (jpi == 2) stampTxt = exposure;               // E: exposure
+                else if (jpi == 3) { stampTxt = "@DATE"; stamp2Txt = exposure; }   // DE
+                else if (jpi == 4) stampTxt = pack;                   // F: film name
+                else if (jpi == 5) { stampTxt = pack; stamp2Txt = exposure; }       // FE
             }
             String stampQ = stampTxt.length() > 0 ? "&stamp=" + java.net.URLEncoder.encode(stampTxt) : "";
             if (stamp2Txt.length() > 0) stampQ += "&stamp2=" + java.net.URLEncoder.encode(stamp2Txt);
             if (!j.init) {                                          // setup shot ignores the user's frame/post config
                 // frame (independent of print info; H/2 are pair modes handled elsewhere)
-                if (stampMode >= 100) {                             // custom watermark card: host composites the template
-                    String id = wmSel;                              // the card we actually chose (survives list reordering)
+                if (jm >= 100) {                                    // custom watermark card: host composites the template
+                    String id = jwm;                                // the card we actually chose (survives list reordering)
                     if (id == null || id.length() == 0) {
-                        int k = stampMode - 100;
+                        int k = jm - 100;
                         if (k >= 0 && k < wmIds.size()) id = wmIds.get(k);
                     }
                     if (id != null && id.length() > 0) stampQ += "&wm=" + java.net.URLEncoder.encode(id);
                 }
-                else if (stampMode == 4) stampQ += "&b=1";          // B1: selected film + white-card frame
-                else if (stampMode == 5) stampQ += "&b2=1";         // B2: film edge, sprockets + stock name (right after B1)
-                else if (stampMode == 10) stampQ += "&x=1";         // X: no text, 4-film collage
-                else if (stampMode == 11) stampQ += "&w=1";         // W: wide, crop to the wide 2.7:1 ratio (host-side)
-                else if (stampMode == 12) stampQ += "&wb1=1";       // WB1: wide white-card paper
-                else if (stampMode == 13) stampQ += "&wb2=1";       // WB2: wide film edge
-                else if (stampMode == 14) stampQ += "&wb3=1";       // WB3: wide sprocket (photo covers the strip)
+                else if (jm == 4) stampQ += "&b=1";                 // B1: selected film + white-card frame
+                else if (jm == 5) stampQ += "&b2=1";                // B2: film edge, sprockets + stock name (right after B1)
+                else if (jm == 10) stampQ += "&x=1";                // X: no text, 4-film collage
+                else if (jm == 11) stampQ += "&w=1";                // W: wide, crop to the wide 2.7:1 ratio (host-side)
+                else if (jm == 12) stampQ += "&wb1=1";              // WB1: wide white-card paper
+                else if (jm == 13) stampQ += "&wb2=1";              // WB2: wide film edge
+                else if (jm == 14) stampQ += "&wb3=1";              // WB3: wide sprocket (photo covers the strip)
                 // post-process categories (multi-select)
-                if (!postSel.isEmpty()) {
-                    StringBuilder pb = new StringBuilder();
-                    for (String c : postSel) { if (pb.length() > 0) pb.append(','); pb.append(c); }
-                    stampQ += "&post=" + java.net.URLEncoder.encode(pb.toString());
-                }
+                if (jpost.length() > 0) stampQ += "&post=" + java.net.URLEncoder.encode(jpost);
             }
             conn = (java.net.HttpURLConnection) new java.net.URL(
                 "http://" + phoneIp() + ":8800/ingest?film=" + java.net.URLEncoder.encode(pack, "UTF-8")
@@ -2437,14 +2762,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String name = gnameFor(src0, j.filmIdx);
             String pack0 = packOf(j.filmIdx), pack1 = packOf(j.filmIdx2);
             String postQ = "";
-            if (!postSel.isEmpty()) {                       // the pair must carry the post-process too
-                StringBuilder pb = new StringBuilder();
-                for (String c : postSel) { if (pb.length() > 0) pb.append(','); pb.append(c); }
-                postQ = "&post=" + java.net.URLEncoder.encode(pb.toString());
+            String jpost = j.post == null ? "" : j.post;
+            if (jpost.length() > 0) {                       // the pair must carry the post-process too
+                postQ = "&post=" + java.net.URLEncoder.encode(jpost);
             }
             if (fbox != null) fbox.beginUpload();
             conn = (java.net.HttpURLConnection) new java.net.URL(
-                "http://" + phoneIp() + ":8800/ingest2?mode=" + pairModeName()
+                "http://" + phoneIp() + ":8800/ingest2?mode=" + (j.stampMode == 8 ? "half" : "double")
                     + "&film0=" + java.net.URLEncoder.encode(pack0, "UTF-8")
                     + "&film1=" + java.net.URLEncoder.encode(pack1, "UTF-8")
                     + "&name=" + name + "&len0=" + f0len + "&len1=" + f1len + postQ).openConnection();
@@ -2769,6 +3093,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     /** any upload failure bounces the wifi radio and reruns the connect flow (escalating backoff) */
     private void forceWifiReconnect() {
+        if (offlineMode) return;
         long now = System.currentTimeMillis();
         long wait = 8000L << Math.min(bounceCount, 6);      // 8s -> 16s -> ... -> ~8.5min cap
         if (now - lastWifiReconnect < wait) return;
@@ -2826,6 +3151,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             try { wm.setWifiEnabled(true); } catch (Throwable t) { Logger.log("wifi enable EX " + t); }
         }
         handler.post(new Runnable() { public void run() {
+            if (offlineMode) return;                 // shoot-then-upload mode: the connect flow stops here
             if (netReady) return;
             int pct = (int) ((System.currentTimeMillis() - bootStart) / 150);
             if (pct > 85) pct = 85;                  // never fabricate progress the link has not earned
@@ -3084,13 +3410,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         int scan = e.getScanCode();
+        if (uploadScreen) {                       // manual upload page: everything blocked except MENU (exit)
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && scan == K_MENU) abortUploadScreen();
+            return true;
+        }
         if (!netReady && !offlineShoot) {
             // "connecting" is only a notice laid over the main screen, it blocks nothing. With the previous
             // session's film list on the card ANY key takes it away and then does what it always does (half
             // press focuses, full press shoots, Fn opens the film list...) while the link comes up behind.
             // Without that list there is nothing to shoot with, so on a first connection the notice stays.
             if (!camWarm) return true;
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) dismissConnectScreen();
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                if (scan == K_ENTER) { enterOfflineMode(); return true; }   // centre key: shoot-then-upload (offline) mode
+                dismissConnectScreen();
+            }
             // fall through: the same press is handled by the normal path below
         }
         if (fbox != null && fbox.licOpen) {   // licences page owns the keyboard for BOTH actions (before any other arm)
@@ -3141,6 +3474,34 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !(scan == K_DOWN && downHeld)) {
                 Logger.log("info closed by act=" + e.getAction() + " scan=" + scan + " rep=" + e.getRepeatCount());
                 infoMode = false; if (fbox != null) { fbox.info = false; fbox.postInvalidate(); }
+            }
+            return true;
+        }
+        // offline mode, main screen: holding the centre key fills a small bar and opens the manual-upload page
+        if (offlineMode && scan == K_ENTER && pendingCount() > 0
+                && viewing < 0 && browser < 0 && settings < 0 && stampMenu < 0 && !spotMode
+                && fbox != null && !fbox.licOpen && !fbox.logOpen) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) {
+                    holdHeld = true; holdFired = false; holdStartAt = System.currentTimeMillis();
+                    handler.removeCallbacks(holdTick);
+                    handler.post(holdTick);
+                }
+                return true;
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                holdHeld = false;
+                handler.removeCallbacks(holdTick);
+                if (fbox != null) { fbox.holdBarOn = false; fbox.postInvalidate(); }
+                if (holdFired) { holdFired = false; return true; }
+                if (km == KM_A5000) { browser = sel; licSeq = 0; renderOverlay(); }
+                else if (km == KM_RX100) enterSpot();
+                else {
+                    sceneIdx = (sceneIdx + 1) % 4;
+                    rig.setSceneMode(SCENE_MODES[sceneIdx]);
+                    renderOverlay(); renderHud();
+                    setStatus("mode " + SCENE_NAMES[sceneIdx]);
+                }
+                return true;
             }
             return true;
         }
@@ -3796,7 +4157,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     File pf = newestPhoto();
                     if (pf != null) p = pf.getAbsolutePath();
                 }
-                if (p != null) enqueue(new Job(new File(p), resolveSel(sel)));
+                if (p != null) {
+                    Job sj = new Job(new File(p), resolveSel(sel));
+                    sj.stampMode = stampMode; sj.printInfo = printInfo; sj.post = postStr(); sj.wm = wmSel;
+                    enqueue(sj);
+                }
                 else setStatus("no photos found");
             } else if (settings == 2) {
                 settings = -1;

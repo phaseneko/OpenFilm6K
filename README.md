@@ -85,6 +85,12 @@ The camera app is controlled entirely with the camera's physical keys (no touchs
 
 First connect the camera to the Wi-Fi hotspot of the phone that runs the host app. On launch the app joins the network, pings the phone host (`:8800`), pulls the film list, and shows the live viewfinder. The HUD shows film, exposure, battery and AF status.
 
+The connecting screen shows a large `connecting` with two smaller lines below it: `Any key to skip` and `Offline Mode` (marked with a round lamp).
+
+- No key: wait for the connection to finish, then the main screen opens (shoot & upload as you go).
+- Any key: skip the wait — the main screen opens at once while the link keeps coming up in the background (shoot & upload as you go).
+- **Centre key**: enter **Offline Mode** (shoot first, upload later) — the camera does not join Wi-Fi and photos stay on the card; the top-right corner of the main screen shows how many photos are waiting (round lamp + number). While shooting, **long-press the centre key on the main screen** (a small bar fills under the number while you hold) to open the upload screen: the app connects, uploads every pending photo and then turns Wi-Fi off and returns to offline shooting. The upload screen is black with only `DEVELOPING n/m` and a progress bar, and ignores every key except MENU (exit and cancel). The mode is chosen only on each cold start / relaunch.
+
 ### Keys
 
 Every action is available on every supported body — only the key that carries it
@@ -108,6 +114,8 @@ differs: **buttons down the left, bodies across the top.**
 | Rear dial | exposure compensation (EV) | exposure compensation (EV) | exposure compensation (EV) | — (no rear dial) | — (no rear dial) |
 | Control wheel | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter | adjust the highlighted parameter|
 | Zoom lever | — | — | — | W/T: optical zoom (wide / tele) | —|
+
+In Offline Mode, **long-pressing the centre key on the main screen** uploads all pending photos (see "Boot & connection").
 
 **Entering focus-area adjust** — press AEL (Soft key A on the NEX series, the centre key on the
 RX100 III), or, on every body, press **UP once more while the highlight is already on the Film
@@ -153,7 +161,7 @@ Lists `random`, `favorite` and all films pulled from the phone. `>` marks the cu
 
 Every full press: focus → capture → the photo is POSTed to the phone (`/ingest`) with the selected film and watermark mode → the phone renders it through the film pipeline and stores the graded result in the gallery album **OpenFilm6K** (`DCIM/OpenFilm6K`). The phone's status-bar notification updates with the graded thumbnail, the film name, the exposure and the capture time — tap it to open that photo in the gallery.
 
-If the phone is unreachable the camera keeps the originals on its SD card and retries automatically after reconnecting.
+If the phone is unreachable the camera keeps the originals on its SD card and retries automatically after reconnecting. Photos taken in Offline Mode can also be uploaded all at once later by long-pressing the centre key on the main screen.
 
 ## Using the phone app
 
