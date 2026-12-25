@@ -14,6 +14,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         inst = this;
         Watermark.ctx = getApplicationContext();   // res/raw typefaces for the watermark cards
+        Engine.appCtx = getApplicationContext();   // global render settings (grain strength)
         status = new TextView(this);
         status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ux.ts(14));
         status.setText("OpenFilm6K starting…\n");

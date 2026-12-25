@@ -89,7 +89,7 @@ The connecting screen shows a large `connecting` with two smaller lines below it
 
 - No key: wait for the connection to finish, then the main screen opens (shoot & upload as you go).
 - Any key: skip the wait — the main screen opens at once while the link keeps coming up in the background (shoot & upload as you go).
-- **Centre key**: enter **Offline Mode** (shoot first, upload later) — the camera does not join Wi-Fi and photos stay on the card; the top-right corner of the main screen shows how many photos are waiting (round lamp + number). While shooting, **long-press the centre key on the main screen** (a small bar fills under the number while you hold) to open the upload screen: the app connects, uploads every pending photo and then turns Wi-Fi off and returns to offline shooting. The upload screen is black with only `DEVELOPING n/m` and a progress bar, and ignores every key except MENU (exit and cancel). The mode is chosen only on each cold start / relaunch.
+- **Centre key**: enter **Offline Mode** (shoot first, upload later) — the camera does not join Wi-Fi and photos stay on the card; the top-right corner of the main screen shows how many photos are waiting (round lamp + number). While shooting, **long-press the centre key on the main screen** (a small bar fills under the number while you hold) to open the upload screen: the app connects, uploads every pending photo and then turns Wi-Fi off and returns to offline shooting. The upload screen is black with only `DEVELOPING n/m` and a progress bar, and ignores every key except MENU (exit and cancel). The mode is chosen only on each cold start / relaunch. Offline records are kept on the card (journalled at every shutter press, so a sudden power-off loses nothing): the next time the app connects normally they are **uploaded automatically and the records cleared**.
 
 ### Keys
 
@@ -161,7 +161,7 @@ Lists `random`, `favorite` and all films pulled from the phone. `>` marks the cu
 
 Every full press: focus → capture → the photo is POSTed to the phone (`/ingest`) with the selected film and watermark mode → the phone renders it through the film pipeline and stores the graded result in the gallery album **OpenFilm6K** (`DCIM/OpenFilm6K`). The phone's status-bar notification updates with the graded thumbnail, the film name, the exposure and the capture time — tap it to open that photo in the gallery.
 
-If the phone is unreachable the camera keeps the originals on its SD card and retries automatically after reconnecting. Photos taken in Offline Mode can also be uploaded all at once later by long-pressing the centre key on the main screen.
+If the phone is unreachable the camera keeps the originals on its SD card and retries automatically after reconnecting. Photos taken in Offline Mode can also be uploaded all at once later by long-pressing the centre key on the main screen, or automatically on the next normal connection.
 
 ## Using the phone app
 
@@ -177,7 +177,7 @@ The editor edits **film pipelines**: each film is a chain of nodes; each node is
 - **Day / Night group** — a film can carry **two calibrations**: `Day/night split` copies the current parameters into day and night halves (tabs ☀ Day / 🌙 Night). After saving, the host picks the right half automatically at ingest time; `⏱ Day/Night preview` compares both. The `Day/night` score line estimates how day- or night-like the loaded photo is.
 - **Node ops group** — `Add node` (choose type: LUT color, Grade, Glow, Grain, Vignette, Sharpen, Overlay, Hue shift), `⧉ Copy config` / `📋 Paste config` for whole chains, per-node `Hide/Show` toggle, node deletion, and per-node parameter sliders.
 - **Parameters** — every node exposes its parameters as sliders: exposure, contrast, saturation, temperature/tint, shadows/mids/highlights, glow threshold & radius, grain size/mono, vignette range, overlay blend & scale, hue presets, etc.
-- **Settings dialog (⚙)** — import **custom reference photos** (jpg) and **custom LUTs** (`.cube`), delete them, switch the **language** (10 languages), preview the **watermark stamp** styles.
+- **Settings dialog (⚙)** — import **custom reference photos** (jpg) and **custom LUTs** (`.cube`), delete them, switch the **language** (10 languages), preview the **watermark stamp** styles, denoise options, and a global **grain strength** coefficient (0–1, step 0.1, default 1; affects every graded photo in all modes and the editor preview).
 - **Preview** — the main viewer shows the original (left) and the graded result (right); drag the divider to compare. Annotation mode: drag a box on the image to attach a note.
 
 ### Watermark templates

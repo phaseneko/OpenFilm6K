@@ -18,6 +18,15 @@ import java.nio.FloatBuffer;
 
 /** OpenFilm6K GLES3 engine. Color = 3D LUT; spatial = grain / vignette / glow passes. */
 public class Engine {
+    static android.content.Context appCtx;   // set by the host app / service: read global render prefs
+    /** global grain-node strength coefficient from the phone app settings (0..1, default 1) */
+    static float grainScale() {
+        try {
+            if (appCtx == null) return 1f;
+            float v = appCtx.getSharedPreferences("of6k", 0).getFloat("grain_scale", 1f);
+            return v < 0f ? 0f : (v > 1f ? 1f : v);
+        } catch (Throwable t) { return 1f; }
+    }
     private static final Engine I = new Engine();
     public static Engine get() { return I; }
 
@@ -338,7 +347,7 @@ public class Engine {
             float al;
             if (ty.equals("lut")) al = alF(film, ty, nid, "on", 1f);
             else if (ty.equals("glow")) al = alF(film, ty, nid, "amount", 1f);
-            else if (ty.equals("grain")) al = alF(film, ty, nid, "amount", 1f / 50f);
+            else if (ty.equals("grain")) al = alF(film, ty, nid, "amount", 1f / 50f) * grainScale();
             else if (ty.equals("vig")) al = alF(film, ty, nid, "amount", 1f);
             else al = np(film, ty, nid, "alpha", 1.0f);
             if (np(film, ty, nid, "enable", 1.0f) <= 0) continue;
@@ -798,8 +807,8 @@ public class Engine {
                             cur = dT; curFbo = dF;
                         }
                     } else if ("grain".equals(step)) {
-                        if (np(film, ty, nid, "amount", 0) > 0) {
-                            final float ga = np(film, ty, nid, "amount", 0), gs = np(film, ty, nid, "size", 1), gm = np(film, ty, nid, "mono", 1);
+                        if (np(film, ty, nid, "amount", 0) * grainScale() > 0) {
+                            final float ga = np(film, ty, nid, "amount", 0) * grainScale(), gs = np(film, ty, nid, "size", 1), gm = np(film, ty, nid, "mono", 1);
                             final float lr = np(film, ty, nid, "liftR", 0), lg = np(film, ty, nid, "liftG", 0), lb = np(film, ty, nid, "liftB", 0);
                             run(progGrain, cur, dF, w, h, new Uniforms() { public void set(int p) {
                                 GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "uAmt"), ga);

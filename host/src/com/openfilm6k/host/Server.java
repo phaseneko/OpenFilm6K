@@ -184,6 +184,7 @@ public class Server {
 
     void start(android.content.Context c) {
         ctx = c.getApplicationContext();
+        Engine.appCtx = ctx;
         if (versionNeedsInstall(ctx)) installAssets(null);   // overwrite once per APK version, silent (service boots)
         Denoise.install(ctx);
         start();
@@ -193,6 +194,7 @@ public class Server {
      *  copy first — the reporter-driven installAssets() that follows is the one the bar shows. */
     void startForInstall(android.content.Context c) {
         ctx = c.getApplicationContext();
+        Engine.appCtx = ctx;
         start();
     }
 

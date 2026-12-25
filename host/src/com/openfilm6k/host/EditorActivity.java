@@ -461,6 +461,7 @@ public class EditorActivity extends Activity {
             postShare(getIntent());
         super.onCreate(b);
         Watermark.ctx = getApplicationContext();   // res/raw typefaces for the watermark cards
+        Engine.appCtx = getApplicationContext();   // global render settings (grain strength)
         L.init(this);   // resolve saved/system language before any UI is built
         MainActivity.firstRunFlow(this);   // EditorActivity IS the launcher: permission + first data install
         MainActivity.permFlow(this);       // keep-alive recommendations (accessibility + battery whitelist)
@@ -2362,6 +2363,50 @@ public class EditorActivity extends Activity {
         return g;
     }
 
+    /** settings group: global grain-node strength coefficient (0..1, default 1) — applies to every graded photo */
+    private android.view.View grainGroup() {
+        final android.content.SharedPreferences pf = getSharedPreferences("of6k", 0);
+        final android.widget.FrameLayout g = new android.widget.FrameLayout(this);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        c.setBackground(new Ux.Etched());
+        c.setPadding(Ux.dp(8), Ux.dp(14), Ux.dp(8), Ux.dp(8));
+        final TextView gv = new TextView(this);
+        gv.setText(String.format(java.util.Locale.US, "%.1f", pf.getFloat("grain_scale", 1f)));
+        gv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ux.ts(Ux.BODY));
+        gv.setTextColor(Ux.TXT);
+        android.widget.SeekBar sk = new android.widget.SeekBar(this);
+        sk.setMax(10);   // 0..1 in 0.1 steps
+        sk.setThumb(Ux.thumb98());
+        sk.setProgress(Math.round(pf.getFloat("grain_scale", 1f) * 10f));
+        sk.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar sb, int v, boolean fromUser) {
+                float f = v / 10f;
+                gv.setText(String.format(java.util.Locale.US, "%.1f", f));
+                pf.edit().putFloat("grain_scale", f).commit();
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            public void onStopTrackingTouch(android.widget.SeekBar sb) { renderPreview(); }
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ux.dp(22), 1f);
+        sp.leftMargin = Ux.dp(8);
+        c.addView(sk, sp);
+        c.addView(gv, new LinearLayout.LayoutParams(Ux.dp(46), -2));
+        TextView h = new TextView(this);
+        h.setText(L.s("grainStrength"));
+        Ux.styleHeader(h);
+        g.setClipChildren(false);
+        android.widget.FrameLayout.LayoutParams il = new android.widget.FrameLayout.LayoutParams(-1, -2);
+        il.topMargin = Ux.dp(10);
+        g.addView(c, il);
+        android.widget.FrameLayout.LayoutParams hl = new android.widget.FrameLayout.LayoutParams(-2, -2);
+        hl.leftMargin = Ux.dp(10);
+        hl.topMargin = Ux.dp(10) - Ux.dp(1) - (int) (Ux.BODY * 0.5f * Ux.tscale());
+        g.addView(h, hl);
+        return g;
+    }
+
     private void showSettings() {
         final android.app.Dialog dlg = new android.app.Dialog(this);
         dlg.setCanceledOnTouchOutside(false);
@@ -2555,6 +2600,7 @@ public class EditorActivity extends Activity {
         addGroup(body, settingsGroup(L.s("customScene"), CUSTOM_SCENES, ".jpg", 1001, dlg));
         addGroup(body, settingsGroup(L.s("customLut"), CUSTOM_LUTS, ".cube", 1002, dlg));
         addGroup(body, denoiseGroup());
+        addGroup(body, grainGroup());
         Ux.themeTree(body);   // theme BEFORE mounting the title bar: themeTree would recolor the white title text
         android.view.View isoEdV = body.findViewWithTag("dnIsoEd");
         if (isoEdV instanceof android.widget.EditText) {   // themeTree repaints EditTexts: restore the sunken white field

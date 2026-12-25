@@ -1996,7 +1996,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         shooting = true;
         // film locked at shutter press; a FIFO keeps per-shot films even if the user
         // changes the film before the watcher picks the file up (needed for H/2 pairs)
-        synchronized (shots) { shots.add(new Shot(resolveSel(sel), stampMode, printInfo, postStr(), wmSel)); }
+        int shotFilm = resolveSel(sel);
+        String shotPost = postStr();
+        int shotSm = stampMode, shotPi = printInfo;
+        synchronized (shots) { shots.add(new Shot(shotFilm, shotSm, shotPi, shotPost, wmSel)); }
+        if (offlineMode) recordOfflineIntent(shotFilm, shotSm, shotPi, shotPost, wmSel);   // journalled before the file lands
         if (isPairMode()) {
             boolean firstOfPair = (pairSlot == PAIR_FRAME1);
             if (stampMode == 9) {
@@ -2414,7 +2418,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void enqueue(Job j) {
-        if (offlineMode) { addPendingJob(j); return; }   // shoot-then-upload: keep it on the card until the manual upload
+        if (offlineMode) { addPendingJob(j, j.pair ? 2 : 1); return; }   // shoot-then-upload: keep it on the card until the manual upload
         synchronized (queue) {
             queue.add(j);
             setStatus("queued " + queue.size());
@@ -2425,6 +2429,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // ---- shoot-then-upload (offline) mode: persisted pending jobs + manual upload page ----
 
     private static final String PK_PENDING = "pending_jobs";
+    private static final String PK_INTENTS = "pending_intents";   // shots taken offline whose file was not seen yet
     private volatile boolean offlineMode = false;     // 拍完传: no Wi-Fi while shooting; centre-key long-press uploads
     private final java.util.ArrayList<Job> pendingJobs = new java.util.ArrayList<Job>();
     private volatile boolean uploadScreen = false;    // black upload progress page
@@ -2479,10 +2484,96 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             } catch (Throwable t) { Logger.log("pending: load EX " + t); }
         }
         Logger.log("pending: loaded " + pendingCount() + " job(s)");
+        resolveOrphanIntents();
         updatePendingUi();
     }
 
-    private void addPendingJob(Job j) {
+    /** durable journal of offline shots, written at shutter time so a shot is remembered even if the
+     *  camera is switched off before the photo file has settled */
+    private void recordOfflineIntent(int film, int sm, int pi, String post, String wm) {
+        try {
+            android.content.SharedPreferences p2 = getPreferences(MODE_PRIVATE);
+            String old = p2.getString(PK_INTENTS, "");
+            String rec = System.currentTimeMillis() + "\t" + film + "\t" + sm + "\t" + pi + "\t"
+                    + (post == null ? "" : post) + "\t" + (wm == null ? "" : wm);
+            p2.edit().putString(PK_INTENTS, old == null || old.length() == 0 ? rec : (old + "\n" + rec)).commit();
+            Logger.log("pending: intent journaled (film#" + film + ")");
+        } catch (Throwable t) { Logger.log("pending: intent EX " + t); }
+    }
+
+    private void consumeOfflineIntents(int n) {
+        try {
+            android.content.SharedPreferences p2 = getPreferences(MODE_PRIVATE);
+            String old = p2.getString(PK_INTENTS, "");
+            if (old == null || old.length() == 0) return;
+            String[] lines = old.split("\n");
+            int from = Math.min(n, lines.length);
+            StringBuilder sb = new StringBuilder();
+            for (int i = from; i < lines.length; i++) {
+                if (lines[i].length() == 0) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(lines[i]);
+            }
+            p2.edit().putString(PK_INTENTS, sb.toString()).commit();
+        } catch (Throwable t) { Logger.log("pending: consume intent EX " + t); }
+    }
+
+    /** at startup: attach leftover intents (app powered off before the watcher saw the file) to the
+     *  matching photo on the card, so every offline shot stays recorded */
+    private void resolveOrphanIntents() {
+        try {
+            String s = getPreferences(MODE_PRIVATE).getString(PK_INTENTS, "");
+            if (s == null || s.length() == 0) return;
+            java.util.HashSet<String> have = new java.util.HashSet<String>();
+            synchronized (pendingJobs) { for (Job j : pendingJobs) if (j.src != null) have.add(j.src.getAbsolutePath()); }
+            File[] dirs = new File(SD, "DCIM").listFiles();
+            boolean added = false;
+            for (String line : s.split("\n")) {
+                if (line.length() == 0) continue;
+                String[] t = line.split("\t", -1);
+                if (t.length < 6) continue;
+                long at = Long.parseLong(t[0]);
+                File best = null; long bestd = Long.MAX_VALUE;
+                if (dirs != null) for (File d : dirs) {
+                    File[] fs = d.listFiles();
+                    if (fs == null) continue;
+                    for (File f : fs) {
+                        String n = f.getName().toLowerCase();
+                        if (!n.endsWith(".jpg")) continue;
+                        String pp = f.getAbsolutePath();
+                        if (have.contains(pp)) continue;
+                        long mt = f.lastModified();
+                        if (mt < at - 3000 || mt > at + 90000) continue;
+                        long dlt = Math.abs(mt - at);
+                        if (dlt < bestd) { bestd = dlt; best = f; }
+                    }
+                }
+                if (best == null) { Logger.log("pending: intent without a photo (t=" + at + ")"); continue; }
+                Job j = new Job(best, Integer.parseInt(t[1]), null, -1, false, false);
+                j.stampMode = Integer.parseInt(t[2]); j.printInfo = Integer.parseInt(t[3]); j.post = t[4]; j.wm = t[5];
+                synchronized (pendingJobs) { pendingJobs.add(j); }
+                have.add(best.getAbsolutePath());
+                added = true;
+                Logger.log("pending: recovered " + best.getName() + " from intent (film#" + j.filmIdx + ")");
+            }
+            getPreferences(MODE_PRIVATE).edit().putString(PK_INTENTS, "").commit();
+            if (added) savePendingJobs();
+        } catch (Throwable t) { Logger.log("pending: intents EX " + t); }
+    }
+
+    /** link just came up: upload everything recorded while offline; the records clear as uploads succeed */
+    private void flushPendingToQueue() {
+        java.util.ArrayList<Job> list;
+        synchronized (pendingJobs) {
+            if (pendingJobs.isEmpty()) return;
+            list = new java.util.ArrayList<Job>(pendingJobs);
+        }
+        Logger.log("pending: link up -> flushing " + list.size() + " recorded photo(s)");
+        for (Job j : list) enqueueQuiet(j);
+    }
+
+    private void addPendingJob(Job j, int intents) {
+        consumeOfflineIntents(intents);
         synchronized (pendingJobs) { pendingJobs.add(j); }
         Logger.log("pending: queued " + j.src.getName() + " (" + pendingCount() + " pending)");
         savePendingJobs();
@@ -2830,7 +2921,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         setStatus("processing " + fname);
         long t0 = System.currentTimeMillis();
         boolean ok = j.pair ? gradePairViaPhone(j) : gradeViaPhone(j, fname, t0);
-        if (ok) bounceCount = 0;
+        if (ok) { bounceCount = 0; removePending(j); }
         else {
             failedPaths.add(j.src.getAbsolutePath());
             if (j.src2 != null) failedPaths.add(j.src2.getAbsolutePath());
@@ -3132,6 +3223,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     if (fbox != null) { fbox.netReady = true; fbox.postInvalidate(); }
                     Logger.log("wifi: already up (ping ok)");
                     triggerWatch();
+                    flushPendingToQueue();
                     if (pendingHolder != null) startCamera(pendingHolder);
                     renderOverlay();
                     return;
@@ -3191,6 +3283,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     netReady = true;
                     if (fbox != null) fbox.netReady = true;
                     triggerWatch();                    // retry anything that failed while offline
+                    flushPendingToQueue();             // offline-mode records: upload then clear
                     if (pendingHolder != null) startCamera(pendingHolder);
                     renderOverlay();
                     if (fbox != null) fbox.postInvalidate();
