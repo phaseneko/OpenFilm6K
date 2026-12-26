@@ -2363,7 +2363,7 @@ public class EditorActivity extends Activity {
         return g;
     }
 
-    /** settings group: global grain-node strength coefficient (0..1, default 1) — applies to every graded photo */
+    /** settings group: global grain-node strength coefficient (0..100% in 10% steps, default 100%) */
     private android.view.View grainGroup() {
         final android.content.SharedPreferences pf = getSharedPreferences("of6k", 0);
         final android.widget.FrameLayout g = new android.widget.FrameLayout(this);
@@ -2372,27 +2372,52 @@ public class EditorActivity extends Activity {
         c.setGravity(android.view.Gravity.CENTER_VERTICAL);
         c.setBackground(new Ux.Etched());
         c.setPadding(Ux.dp(8), Ux.dp(14), Ux.dp(8), Ux.dp(8));
-        final TextView gv = new TextView(this);
-        gv.setText(String.format(java.util.Locale.US, "%.1f", pf.getFloat("grain_scale", 1f)));
-        gv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ux.ts(Ux.BODY));
-        gv.setTextColor(Ux.TXT);
-        android.widget.SeekBar sk = new android.widget.SeekBar(this);
-        sk.setMax(10);   // 0..1 in 0.1 steps
+        Button minus = new Button(this); minus.setText("\u2212");
+        minus.setMinWidth(0); minus.setMinimumWidth(0); minus.setPadding(0, 0, 0, 0);
+        c.addView(minus, new LinearLayout.LayoutParams(Ux.dp(34), Ux.dp(34)));
+        final android.widget.SeekBar sk = new android.widget.SeekBar(this);
+        sk.setMax(100);
         sk.setThumb(Ux.thumb98());
-        sk.setProgress(Math.round(pf.getFloat("grain_scale", 1f) * 10f));
+        sk.setProgress(Math.round(pf.getFloat("grain_scale", 1f) * 100f));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ux.dp(34), 1f);
+        sp.leftMargin = Ux.dp(6);
+        c.addView(sk, sp);
+        Button plus = new Button(this); plus.setText("+");
+        plus.setMinWidth(0); plus.setMinimumWidth(0); plus.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ux.dp(34), Ux.dp(34));
+        plp.leftMargin = Ux.dp(6);
+        c.addView(plus, plp);
+        final TextView gv = new TextView(this);
+        gv.setTypeface(Ux.seg(this));
+        gv.setLetterSpacing(0.25f);
+        gv.getPaint().setFakeBoldText(true);
+        gv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ux.ts(13));
+        gv.setGravity(android.view.Gravity.RIGHT);
+        gv.setSingleLine(true);
+        gv.setMinWidth(Ux.dp(56));
+        final int[] cur = { Math.round(pf.getFloat("grain_scale", 1f) * 10f) };   // 0..10 (10% steps)
+        gv.setText((cur[0] * 10) + "%");
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+        vlp.leftMargin = Ux.dp(6);
+        c.addView(gv, vlp);
         sk.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(android.widget.SeekBar sb, int v, boolean fromUser) {
-                float f = v / 10f;
-                gv.setText(String.format(java.util.Locale.US, "%.1f", f));
-                pf.edit().putFloat("grain_scale", f).commit();
+                int step = Math.round(v / 10f);              // snap to 10% steps
+                if (sb.getProgress() != step * 10) { sb.setProgress(step * 10); return; }
+                if (step == cur[0]) return;
+                cur[0] = step;
+                gv.setText((step * 10) + "%");
+                pf.edit().putFloat("grain_scale", step / 10f).commit();
             }
             public void onStartTrackingTouch(android.widget.SeekBar sb) {}
             public void onStopTrackingTouch(android.widget.SeekBar sb) { renderPreview(); }
         });
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ux.dp(22), 1f);
-        sp.leftMargin = Ux.dp(8);
-        c.addView(sk, sp);
-        c.addView(gv, new LinearLayout.LayoutParams(Ux.dp(46), -2));
+        minus.setOnClickListener(new android.view.View.OnClickListener() {
+            public void onClick(android.view.View v) { sk.setProgress(Math.max(0, sk.getProgress() - 10)); }
+        });
+        plus.setOnClickListener(new android.view.View.OnClickListener() {
+            public void onClick(android.view.View v) { sk.setProgress(Math.min(sk.getMax(), sk.getProgress() + 10)); }
+        });
         TextView h = new TextView(this);
         h.setText(L.s("grainStrength"));
         Ux.styleHeader(h);
