@@ -132,7 +132,7 @@ white-card frame · **X** four-film collage · **F** film name · **FE** film na
 exposure · **USR** custom template. Templates composed on the phone appear at the top of the left
 column. Exposure = shutter / aperture / ISO, e.g. `1/60 F2.8 ISO400`.
 
-- The NEX series and the RX100 III have no MENU key; on both, `PLAY` quits the
+- The NEX series (NEX-5 / 5C / 5N / 5R / 5T — the whole NEX-5 family) and the RX100 III have no MENU key; on both, `PLAY` quits the
   app (handled by the firmware). The NEX's C1 action is merged into Fn.
 - α5000: no front or rear dial (it does have the control wheel) and no Fn / MENU / AEL /
   C1 / C3 / C4 keys, so films cannot be picked the way other bodies do it; focus-area
@@ -276,7 +276,7 @@ for confirmation.
 
 ### Films
 
-A set of film simulations is bundled (CV-250, CV-500, ET-100, ET-64, PR-100, CC-200, CS-800T, EV-500, FC-400, GD-200, LK-200, NC-200, PAN-100, PI-100, PT-400, PX-I, PX-II, RC-400, RF-400, RF-800, SP-200, UM-400, VV-200). RC-400 is a high-contrast urban negative with a teal-and-orange palette; VV-200 is a bright, airy colour negative with cyan-leaning skies, vivid reds and soft lifted shadows. You can create your own films in the editor, or import extra `.cube` LUTs via the settings dialog.
+A set of film simulations is bundled (CV-250, CV-500, ET-100, ET-64, PR-100, CC-200, CS-800T, EV-500, FC-400, GD-200, LK-200, NC-200, PAN-100, PI-100, PT-400, PX-I, PX-II, RC-400, RF-400, RF-800, SP-200, UM-400, OC-200, VV-200). RC-400 is a high-contrast urban negative with a teal-and-orange palette; VV-200 is a bright, airy colour negative with cyan-leaning skies, vivid reds and soft lifted shadows; OC-200 is a lush, high-contrast colour negative with warm golden tones, cyan-blue skies, rich orange-reds and neutral whites. You can create your own films in the editor, or import extra `.cube` LUTs via the settings dialog.
 
 ## Building from source / repo layout
 

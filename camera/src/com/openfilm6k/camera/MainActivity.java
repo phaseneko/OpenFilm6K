@@ -101,7 +101,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         // first/second-gen α7 bodies share one key layout (explicit list only)
         for (String m : new String[]{"ILCE-7", "ILCE-7R", "ILCE-7S", "ILCE-7M2", "ILCE-7RM2", "ILCE-7SM2"})
             KEYMAPS.put(normModel(m), KM_A7M2);
-        KEYMAPS.put(normModel("NEX-5R"), KM_NEX5R);
+        // NEX-5 series (2010-2013): NEX-5 / 5C, 5N, 5R, 5T and the regional/kit model names
+        for (String m : new String[]{"NEX-5", "NEX-5C", "NEX-5A", "NEX-5D", "NEX-5K", "NEX-5N", "NEX-5NK",
+                "NEX-5R", "NEX-5RK", "NEX-5RL", "NEX-5T", "NEX-5TL", "NEX-5TY"})
+            KEYMAPS.put(normModel(m), KM_NEX5R);
         // the RX100 family up to the RX100 V shares one key layout (RX100, II, III, IV, V);
         // the RX100 VA (DSC-RX100M5A) and later models are not part of this list
         for (String m : new String[]{"DSC-RX100", "DSC-RX100M2", "DSC-RX100M3", "DSC-RX100M4", "DSC-RX100M5"})
@@ -1003,10 +1006,26 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
          *  The rear panel is 16:9 (ro.panel.aspect=169) but the frame buffer is 640x480 (4:3), so on the
          *  panel everything is stretched horizontally x4/3. A true 3:2 viewfinder rect must therefore be
          *  pre-squeezed to 9:8 in the frame buffer: fill the height, width = (3/2)/h / (4/3) = 9h/8. */
+        /** live preview rect in the frame buffer as {top, height}: on the EVF (any body) the 3:2 preview
+         *  is full-width and vertically centred; on the LCD the A7 series and RX100 show it top-aligned
+         *  (3:2, height w/1.5) while the other bodies fill the frame buffer height (9:8 on A6000/NEX) */
+        float[] previewRect(int w, int h) {
+            if (ghostFinder == 1) {                   // EVF on every body: 3:2, full width, vertically centred
+                float ph = w / 1.5f;
+                return new float[]{ (h - ph) / 2f, ph };
+            }
+            if (km == KM_A7M2) return new float[]{ 0f, w / 1.5f };                    // A7 LCD: 3:2 top-aligned
+            if (km == KM_RX100) return new float[]{ 0f, (float) Math.ceil(w * 2f / 3f) };   // RX100 LCD: 3:2 top-aligned
+            return new float[]{ 0f, (float) h };      // A6000/A5000/NEX LCD: fills the frame buffer height
+        }
+
         void drawFit(android.graphics.Canvas cv, android.graphics.Bitmap bm, android.graphics.Paint pt) {
             int w = getWidth(), h = getHeight();
             float dw, dh, dx, dy;
-            if (ghostFinder == 1) {            // EVF (3:2, no panel stretch): 3:2 in the frame buffer, centred
+            if (km == KM_A7M2) {               // A7 series: 3:2 full width — LCD top-aligned, EVF centred
+                float[] pr = previewRect(w, h);
+                dw = w; dh = pr[1]; dx = 0; dy = pr[0];
+            } else if (ghostFinder == 1) {     // EVF (3:2, no panel stretch): 3:2 in the frame buffer, centred
                 dw = w; dh = w / 1.5f; dx = 0; dy = (h - dh) / 2f;
             } else if (km.lcdGhost == 1) {     // A7M2 LCD: same 3:2 as the EVF, but top-aligned
                 dw = w; dh = w / 1.5f; dx = 0; dy = 0;
@@ -1172,11 +1191,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (wideMask) {                         // W (wide 2.7:1): black out the top/bottom bands inside the visible preview
                 android.graphics.Paint wp = new android.graphics.Paint();
                 wp.setColor(0xFF000000);
-                final int phw = (km == KM_RX100) ? (int) Math.ceil(w * 2f / 3f) : h;   // RX100 preview is 3:2, top-aligned
-                float bar = phw * (1f - 1.5f / 2.7f) * 0.5f;   // native 3:2 -> 2.7:1
-                cv.drawRect(0, 0, w, bar, wp);
-                final int over = (km == KM_RX100) ? 4 : 0;   // overlap the real preview bottom (already black)
-                cv.drawRect(0, phw - bar, w, phw + over, wp);
+                if (ghostFinder == 1 || km == KM_A7M2) {   // EVF (all bodies) / A7 LCD: preview rect from previewRect
+                    float[] pr = previewRect(w, h);
+                    float top = pr[0], ph = pr[1];
+                    float bar = ph * (1f - 1.5f / 2.7f) * 0.5f;   // native 3:2 -> 2.7:1
+                    cv.drawRect(0, 0, w, top + bar, wp);
+                    cv.drawRect(0, top + ph - bar, w, h, wp);
+                } else {
+                    final int phw = (km == KM_RX100) ? (int) Math.ceil(w * 2f / 3f) : h;   // RX100 preview is 3:2, top-aligned
+                    float bar = phw * (1f - 1.5f / 2.7f) * 0.5f;   // native 3:2 -> 2.7:1
+                    cv.drawRect(0, 0, w, bar, wp);
+                    final int over = (km == KM_RX100) ? 4 : 0;   // overlap the real preview bottom (already black)
+                    cv.drawRect(0, phw - bar, w, phw + over, wp);
+                }
             }
             if (!netReady) drawLinkMark(cv);        // top-right link marker: drawn AFTER the H/W masks so it stays visible
             if (pairDisp >= 0 && pairBlink) {       // H/2: blinking "[ 1 ]" / "[ 2 ]" frame counter (brackets rotated 90 deg)
@@ -1242,8 +1269,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 drawAfIcon(cv, tx, ty, ih, afMode, mp2.getColor());
                 if (hasMet) drawMetIcon(cv, tx + fw + gap, ty, ih, metMode, mp2.getColor());
             }
-            final int ph = (km == KM_RX100) ? (int) Math.ceil(w * 2f / 3f) : h;   // RX100 preview is 3:2, top-aligned
-            int ccx = w / 2 + (int) (spotX * (w / 2f) / 1000f), ccy = ph / 2 + (int) (spotY * (ph / 2f) / 1000f);
+            float[] prS = previewRect(w, h);   // A7: 3:2 preview top-aligned on LCD, centred on EVF (RX100 top-aligned)
+            final float ph = prS[1], ptop = prS[0];
+            int ccx = w / 2 + (int) (spotX * (w / 2f) / 1000f);
+            int ccy = (int) (ptop + ph / 2f + spotY * (ph / 2f) / 1000f);
             if (!showRect) { cv.drawText("+", ccx - ap.measureText("+") / 2f, ccy + base * 0.32f, ap); }
             else {
             float gapx = (h / 13f) * 1.6f * ms, gapy = (h / 13f) * 1.9f * ms;   // size via offsets
