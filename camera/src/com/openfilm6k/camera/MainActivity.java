@@ -1413,6 +1413,239 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private final Handler handler = new Handler();
     private CameraRig rig = new CameraRig();
 
+    // ---- shutter/aperture responsiveness: show the stepped value locally at once; HAL read-back only confirms ----
+    private static final int[] AP_TABLE = {100,110,120,140,160,180,200,220,250,280,320,350,400,450,500,560,630,710,800,900,1000,1100,1300,1400,1600,1800,2000,2200};
+    private static final int[][] SH_TABLE = buildShutterTable();
+    private static int[][] buildShutterTable() {
+        int[] slow = {30,25,20,15,13,10,8,6,5,4,3,2,1};
+        int[] fast = {2,3,4,5,6,8,10,13,15,20,25,30,40,50,60,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000};
+        int[][] t = new int[slow.length + fast.length][2];
+        for (int i = 0; i < slow.length; i++) { t[i][0] = slow[i]; t[i][1] = 1; }
+        for (int i = 0; i < fast.length; i++) { t[slow.length + i][0] = 1; t[slow.length + i][1] = fast[i]; }
+        return t;
+    }
+    private static int shIndexOf(int n, int d) {
+        for (int i = 0; i < SH_TABLE.length; i++) if (SH_TABLE[i][0] == n && SH_TABLE[i][1] == d) return i;
+        return -1;
+    }
+    private static String shDisplay(int idx) {
+        int n = SH_TABLE[idx][0], d = SH_TABLE[idx][1];
+        if (d == 1) return n + "s";
+        if (n == 1) return "1/" + d;
+        return n + "/" + d;
+    }
+    private static int apIndexOf(int v) {
+        int best = 0, bd = Integer.MAX_VALUE;
+        for (int i = 0; i < AP_TABLE.length; i++) {
+            int d = Math.abs(AP_TABLE[i] - v);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+    private static String fmtF(int a) {
+        if (a <= 0) return "--";
+        int whole = a / 100, frac = a % 100;
+        return frac == 0 ? String.valueOf(whole) : whole + "." + (frac / 10);
+    }
+    private static String fmtSh(Object p) {
+        try {
+            if (p != null) {
+                Object n = p.getClass().getField("first").get(p);
+                Object d = p.getClass().getField("second").get(p);
+                int ni = ((Number) n).intValue(), di = ((Number) d).intValue();
+                if (di == 1) return ni + "s";
+                if (ni == 1) return "1/" + di;
+                return ni + "/" + di;
+            }
+        } catch (Throwable t) {}
+        return "--";
+    }
+    private static int[] pairND(Object p) {
+        try {
+            if (p != null) {
+                Object n = p.getClass().getField("first").get(p);
+                Object d = p.getClass().getField("second").get(p);
+                return new int[]{((Number) n).intValue(), ((Number) d).intValue()};
+            }
+        } catch (Throwable t) {}
+        return null;
+    }
+
+    private volatile String hudShutter = "--", hudAperture = "--";
+    private int apConfirmed = 0, apShown = 0, apPending = 0, apStepSlots = 1;
+    private int apLo = 0, apHi = AP_TABLE.length - 1, apLensLo = 0, apLensHi = AP_TABLE.length - 1;
+    private int shConfirmedIdx = -1, shShownIdx = -1, shPending = 0, shStepSlots = 1;
+    private int shLo = 0, shHi = SH_TABLE.length - 1;
+    private long apLastKeyAt = 0, shLastKeyAt = 0;
+    private volatile boolean apApplying = false, shApplying = false, apQueued = false, shQueued = false;
+    private volatile boolean expReadScheduled = false, expReadAgain = false;
+    private long lastExpReadAt = 0;
+    private final Object stepLock = new Object();
+    private int pendApSteps = 0, pendShSteps = 0;
+    private android.os.HandlerThread adjThread, readThread;
+    private android.os.Handler adjHandler, readHandler;
+
+    private void ensureExpWorkers() {
+        if (adjHandler != null) return;
+        adjThread = new android.os.HandlerThread("expadj");
+        adjThread.start();
+        adjHandler = new android.os.Handler(adjThread.getLooper());
+        readThread = new android.os.HandlerThread("expread");
+        readThread.start();
+        readHandler = new android.os.Handler(readThread.getLooper());
+    }
+
+    private void resetExposureBounds() {
+        apLo = apLensLo; apHi = apLensHi;
+        shLo = 0; shHi = SH_TABLE.length - 1;
+    }
+
+    private void apertureStep(final int dir) {
+        ensureExpWorkers();
+        apPending += dir;
+        apLastKeyAt = System.currentTimeMillis();
+        if (apConfirmed > 0) {
+            int base = apIndexOf(apConfirmed);
+            int raw = base + apStepSlots * apPending;
+            int idx = Math.max(apLo, Math.min(apHi, raw));
+            if (idx != raw) apPending = (idx - base) / apStepSlots;   // clamp the pending count too
+            apShown = AP_TABLE[idx];
+            hudAperture = fmtF(apShown);
+        }
+        synchronized (stepLock) { pendApSteps += dir; }
+        if (apQueued) return;
+        apQueued = true;
+        adjHandler.post(new Runnable() { public void run() {
+            apQueued = false;
+            int n;
+            synchronized (stepLock) { n = pendApSteps; pendApSteps = 0; }
+            if (n == 0 || !rig.ready()) return;
+            int sgn = n > 0 ? 1 : -1;
+            apApplying = true;
+            try { for (int i = 0; i < Math.abs(n); i++) rig.adjustAperture(sgn); } finally { apApplying = false; }
+            scheduleExposureRead(true);
+        }});
+    }
+
+    private void shutterStep(final int dir) {
+        ensureExpWorkers();
+        shPending += dir;
+        shLastKeyAt = System.currentTimeMillis();
+        if (shConfirmedIdx >= 0) {
+            int raw = shConfirmedIdx + shStepSlots * shPending;
+            int idx = Math.max(shLo, Math.min(shHi, raw));
+            if (idx != raw) shPending = (idx - shConfirmedIdx) / shStepSlots;
+            shShownIdx = idx;
+            hudShutter = shDisplay(idx);
+        }
+        synchronized (stepLock) { pendShSteps += dir; }
+        if (shQueued) return;
+        shQueued = true;
+        adjHandler.post(new Runnable() { public void run() {
+            shQueued = false;
+            int n;
+            synchronized (stepLock) { n = pendShSteps; pendShSteps = 0; }
+            if (n == 0 || !rig.ready()) return;
+            int sgn = n > 0 ? 1 : -1;
+            shApplying = true;
+            try { for (int i = 0; i < Math.abs(n); i++) rig.adjustShutter(sgn); } finally { shApplying = false; }
+            scheduleExposureRead(true);
+        }});
+    }
+
+    private void scheduleExposureRead() { scheduleExposureRead(false); }
+
+    private void scheduleExposureRead(boolean force) {
+        if (!rig.ready() || readHandler == null) return;
+        if (expReadScheduled) { if (force) expReadAgain = true; return; }
+        long gap = System.currentTimeMillis() - lastExpReadAt;
+        if (!force && gap < 150) return;
+        expReadScheduled = true;
+        readHandler.postDelayed(expReadRunnable, 0);
+    }
+
+    private final Runnable expReadRunnable = new Runnable() { public void run() {
+        expReadScheduled = false;
+        if (!rig.ready()) return;
+        final Object[] e = rig.readExposure();
+        lastExpReadAt = System.currentTimeMillis();
+        if (e != null) {
+            final int apRaw = (e[1] instanceof Number) ? ((Number) e[1]).intValue() : 0;
+            handler.post(new Runnable() { public void run() {
+                if (reconcileExposure(e[0], apRaw) && fbox != null) {
+                    String ml = (sceneIdx == 0 ? "P" : sceneIdx == 1 ? "A" : sceneIdx == 2 ? "S" : "M");
+                    fbox.setParams(ml + "|" + hudShutter + "|" + "F" + hudAperture + "|" + (ev >= 0 ? "+" : "-") + Math.abs(ev) + "|" + "ISO" + isoText());
+                    fbox.postInvalidate();
+                }
+            }});
+        }
+        if (expReadAgain) { expReadAgain = false; scheduleExposureRead(true); }
+    }};
+
+    /** merge a HAL read-back into the optimistic display models; true when a displayed value changed */
+    private boolean reconcileExposure(Object shRaw, int apRaw) {
+        boolean ch = false;
+        if (apRaw > 0) {
+            long now = System.currentTimeMillis();
+            if (apConfirmed == 0) {
+                apConfirmed = apRaw; apShown = apRaw; apPending = 0;
+                String at = fmtF(apRaw);
+                if (!at.equals(hudAperture)) { hudAperture = at; ch = true; }
+            } else if (apPending == 0) {
+                if (apRaw != apConfirmed) {
+                    apConfirmed = apRaw; apShown = apRaw;
+                    String at = fmtF(apRaw);
+                    if (!at.equals(hudAperture)) { hudAperture = at; ch = true; }
+                }
+            } else if (apRaw == apShown) {
+                apConfirmed = apRaw; apPending = 0;                       // landed exactly as predicted
+            } else if (now - apLastKeyAt >= 650 && !apApplying) {
+                int rIdx = apIndexOf(apRaw), cIdx = apIndexOf(apConfirmed), sIdx = apIndexOf(apShown);
+                if (rIdx == cIdx) {                                       // did not move: hit the stop here
+                    if (apPending > 0) apHi = Math.min(apHi, cIdx);
+                    else if (apPending < 0) apLo = Math.max(apLo, cIdx);
+                } else if (apPending > 0 && rIdx < sIdx) {                // moved less than asked: upper stop
+                    apHi = Math.min(apHi, rIdx);
+                } else if (apPending < 0 && rIdx > sIdx) {                // lower stop
+                    apLo = Math.max(apLo, rIdx);
+                }
+                if (apLo > apHi) apHi = apLo;
+                apConfirmed = apRaw; apPending = 0; apShown = apRaw;
+                String at = fmtF(apRaw);
+                if (!at.equals(hudAperture)) { hudAperture = at; ch = true; }
+            }
+            // else: stale/intermediate read-back while still stepping -> keep the optimistic value
+        }
+        int[] nd = pairND(shRaw);
+        if (nd != null) {
+            long now = System.currentTimeMillis();
+            int idx = shIndexOf(nd[0], nd[1]);
+            if (shPending == 0) {
+                shConfirmedIdx = idx; shShownIdx = idx;
+                String st = fmtSh(shRaw);
+                if (!st.equals(hudShutter)) { hudShutter = st; ch = true; }
+            } else if (idx >= 0 && idx == shShownIdx) {
+                shConfirmedIdx = idx; shPending = 0;
+            } else if (now - shLastKeyAt >= 650 && !shApplying) {
+                if (idx >= 0 && shConfirmedIdx >= 0) {
+                    if (idx == shConfirmedIdx) {                           // did not move: hit the stop
+                        if (shPending > 0) shHi = Math.min(shHi, idx);
+                        else if (shPending < 0) shLo = Math.max(shLo, idx);
+                    } else if (shPending > 0 && idx < shShownIdx) {
+                        shHi = Math.min(shHi, idx);
+                    } else if (shPending < 0 && idx > shShownIdx) {
+                        shLo = Math.max(shLo, idx);
+                    }
+                    if (shLo > shHi) shHi = shLo;
+                }
+                shConfirmedIdx = idx; shPending = 0; shShownIdx = idx;
+                String st = idx >= 0 ? shDisplay(idx) : fmtSh(shRaw);
+                if (!st.equals(hudShutter)) { hudShutter = st; ch = true; }
+            }
+        }
+        return ch;
+    }
+
     private List<File> films = new ArrayList<File>();
     private List<String> names = new ArrayList<String>();
     private int sel = 0;
@@ -1870,6 +2103,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Logger.log("preview: " + t);
             setStatus("viewfinder fail: " + t);
         }
+        int[] lr = rig.lensApertureRange();
+        if (lr != null) {
+            apLensLo = Math.max(0, Math.min(AP_TABLE.length - 1, apIndexOf(lr[0])));
+            apLensHi = Math.max(apLensLo, Math.min(AP_TABLE.length - 1, apIndexOf(lr[1])));
+        } else { apLensLo = 0; apLensHi = AP_TABLE.length - 1; }
+        apConfirmed = 0; apShown = 0; apPending = 0; apStepSlots = 1; apLastKeyAt = 0;
+        shConfirmedIdx = -1; shShownIdx = -1; shPending = 0; shStepSlots = 1; shLastKeyAt = 0;
+        resetExposureBounds();
+        hudShutter = "--"; hudAperture = "--"; lastExpReadAt = 0;
+        ensureExpWorkers();
+        scheduleExposureRead(true);
     }
 
 
@@ -2013,6 +2257,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onDestroy() {
         Logger.log("lifecycle: destroy");
         try { rig.release(); } catch (Throwable t) {}
+        try { if (adjThread != null) adjThread.quitSafely(); } catch (Throwable t) {}
+        try { if (readThread != null) readThread.quitSafely(); } catch (Throwable t) {}
         super.onDestroy();
     }
 
@@ -3102,9 +3348,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         fbox.setFilm(fn2);
         fbox.hl = spotMode ? -1 : hlIdx;   // AEL spot-adjust mode takes over the highlight; bottom rows go plain white
         String ml = (sceneIdx == 0 ? "P" : sceneIdx == 1 ? "A" : sceneIdx == 2 ? "S" : "M");
-        fbox.setParams(ml + "|" + shutterText() + "|" + "F" + apertureText() + "|" + (ev >= 0 ? "+" : "-") + Math.abs(ev) + "|" + "ISO" + isoText());
+        fbox.setParams(ml + "|" + hudShutter + "|" + "F" + hudAperture + "|" + (ev >= 0 ? "+" : "-") + Math.abs(ev) + "|" + "ISO" + isoText());
         fbox.postInvalidate();
         hud.setVisibility(View.INVISIBLE);
+        scheduleExposureRead();
     }
 
     private String currentFilmLine() {
@@ -3644,6 +3891,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 else if (km == KM_RX100) enterSpot();
                 else {
                     sceneIdx = (sceneIdx + 1) % 4;
+                    resetExposureBounds();
                     rig.setSceneMode(SCENE_MODES[sceneIdx]);
                     renderOverlay(); renderHud();
                     setStatus("mode " + SCENE_NAMES[sceneIdx]);
@@ -3783,6 +4031,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
             if (km == KM_RX100) { enterSpot(); return true; }   // no AEL key on the RX100: centre enters focus-adjust
             sceneIdx = (sceneIdx + 1) % 4;
+            resetExposureBounds();
             rig.setSceneMode(SCENE_MODES[sceneIdx]);
             renderOverlay(); renderHud();
             setStatus("mode " + SCENE_NAMES[sceneIdx]);
@@ -3817,7 +4066,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
             renderHud(); return true;
         }
-        if (scan == K_ENTER) { sceneIdx = (sceneIdx + 1) % 4; rig.setSceneMode(SCENE_MODES[sceneIdx]); renderOverlay(); renderHud(); return true; }
+        if (scan == K_ENTER) { sceneIdx = (sceneIdx + 1) % 4; resetExposureBounds(); rig.setSceneMode(SCENE_MODES[sceneIdx]); renderOverlay(); renderHud(); return true; }
         if (scan == K_MENU) { savePrefs(); finish(); return true; }
         if (scan == K_LEFT || scan == K_RIGHT) {
             dialMode = (dialMode + (scan == K_RIGHT ? 1 : MODES.length - 1)) % MODES.length;
@@ -3971,9 +4220,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (!adjOk(hlIdx)) return true;
         switch (hlIdx) {
             case 0: if (c1Held) { jumpFav(dir); } else { stepSel(dir); } break;
-            case 1: sceneIdx = (sceneIdx + dir + 4) % 4; rig.setSceneMode(SCENE_MODES[sceneIdx]); break;
-            case 2: rig.adjustShutter(dir); break;
-            case 3: rig.adjustAperture(dir); break;
+            case 1: sceneIdx = (sceneIdx + dir + 4) % 4; resetExposureBounds(); rig.setSceneMode(SCENE_MODES[sceneIdx]); break;
+            case 2: shutterStep(dir); break;
+            case 3: apertureStep(dir); break;
             case 4: ev = Math.max(evMin, Math.min(evMax, ev + dir)); rig.setEv(ev); break;
             case 5: if (!isos.isEmpty()) { isoIdx = Math.max(0, Math.min(isos.size() - 1, isoIdx + dir)); rig.setIso(isos.get(isoIdx)); } break;
         }
@@ -3983,8 +4232,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean dialAdjust(int dm, int dir) {
         switch (dialMode) {
-            case 1: rig.adjustShutter(dir); break;     // shutter
-            case 2: rig.adjustAperture(dir); break;    // aperture
+            case 1: shutterStep(dir); break;           // shutter
+            case 2: apertureStep(dir); break;          // aperture
             case 3:                                    // ISO
                 if (!isos.isEmpty()) {
                     isoIdx = Math.max(0, Math.min(isos.size() - 1, isoIdx + dir));

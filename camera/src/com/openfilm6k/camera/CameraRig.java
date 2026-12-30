@@ -99,6 +99,39 @@ final class CameraRig {
         }
     }
 
+    /** lens aperture range from CameraEx.LensInfo: {widest F*100, smallest aperture F*100}, null if unavailable */
+    int[] lensApertureRange() {
+        try {
+            Object li = cxClass.getMethod("getLensInfo").invoke(cameraEx);
+            if (li == null) return null;
+            Object mn = li.getClass().getField("MinFValue").get(li);
+            Object mx = li.getClass().getField("MaxFValue").get(li);
+            int minW = ((Number) mn.getClass().getField("wide").get(mn)).intValue();
+            int maxW = ((Number) mx.getClass().getField("wide").get(mx)).intValue();
+            if (minW <= 0 || maxW <= 0) return null;
+            return new int[]{minW * 10, maxW * 10};
+        } catch (Throwable t) { return null; }
+    }
+
+    /** one parameter-set snapshot for the HUD: {shutterSpeed Pair-or-null, Integer aperture}; null on failure.
+     *  Blocking HAL read — call from a background thread only. */
+    Object[] readExposure() {
+        try {
+            Camera.Parameters p = camera.getParameters();
+            Object m = modifier(p);
+            Object sh = null;
+            int ap = 0;
+            try { sh = modClass.getMethod("getShutterSpeed").invoke(m); } catch (Throwable ig) {}
+            try {
+                Object a = modClass.getMethod("getAperture").invoke(m);
+                if (a instanceof Number) ap = ((Number) a).intValue();
+            } catch (Throwable ig) {}
+            return new Object[]{sh, Integer.valueOf(ap)};
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     // ---- parameter writes (each on an empty param set, applied atomically) ----
 
     private void applyModifier(String setter, Class<?> type, Object value, String tag) {
