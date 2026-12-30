@@ -132,7 +132,7 @@ white-card frame · **X** four-film collage · **F** film name · **FE** film na
 exposure · **USR** custom template. Templates composed on the phone appear at the top of the left
 column. Exposure = shutter / aperture / ISO, e.g. `1/60 F2.8 ISO400`.
 
-- The NEX series (NEX-5 / 5C / 5N / 5R / 5T — the whole NEX-5 family) and the RX100 III have no MENU key; on both, `PLAY` quits the
+- The NEX series (NEX-3 / NEX-5 / NEX-6 / NEX-7 etc.) and the RX100 III have no MENU key; on both, `PLAY` quits the
   app (handled by the firmware). The NEX's C1 action is merged into Fn.
 - α5000: no front or rear dial (it does have the control wheel) and no Fn / MENU / AEL /
   C1 / C3 / C4 keys, so films cannot be picked the way other bodies do it; focus-area

@@ -96,20 +96,29 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             522, 523, 526, 525, 0, 0,                             // wheel(滚轮->高亮值) dial(转盘->EV, 方向反) front(无)
             new int[]{}, 2, true);                                // NEX 左对齐 LCD; NEX fnC1
     static final java.util.HashMap<String, KeyMap> KEYMAPS = new java.util.HashMap<String, KeyMap>();
-    static {   // whitelist by model (EXIF Model / cached km_model), keys normalized like the lookup
-        KEYMAPS.put(normModel("ILCE-6000"), KM_A6000);
+    /** model key for whitelist lookup: trim/collapse, uppercase, and drop spaces + dashes so regional /
+     *  kit spellings ("NEX 5R", "NEX-5R", "ILCE 7M2") all resolve to the same entry */
+    private static String modelKey(String s) {
+        if (s == null) return "";
+        return s.trim().replaceAll("\\s+", "").replace("-", "").toUpperCase(java.util.Locale.US);
+    }
+    static {   // whitelist by model (EXIF Model / cached km_model), keys via modelKey()
+        KEYMAPS.put(modelKey("ILCE-6000"), KM_A6000);
         // first/second-gen α7 bodies share one key layout (explicit list only)
         for (String m : new String[]{"ILCE-7", "ILCE-7R", "ILCE-7S", "ILCE-7M2", "ILCE-7RM2", "ILCE-7SM2"})
-            KEYMAPS.put(normModel(m), KM_A7M2);
-        // NEX-5 series (2010-2013): NEX-5 / 5C, 5N, 5R, 5T and the regional/kit model names
+            KEYMAPS.put(modelKey(m), KM_A7M2);
+        // NEX series (NEX platform layout): the whole NEX-5 family plus the other NEX bodies
         for (String m : new String[]{"NEX-5", "NEX-5C", "NEX-5A", "NEX-5D", "NEX-5K", "NEX-5N", "NEX-5NK",
-                "NEX-5R", "NEX-5RK", "NEX-5RL", "NEX-5T", "NEX-5TL", "NEX-5TY"})
-            KEYMAPS.put(normModel(m), KM_NEX5R);
+                "NEX-5R", "NEX-5RK", "NEX-5RL", "NEX-5T", "NEX-5TL", "NEX-5TY",
+                "NEX-3", "NEX-3C", "NEX-3N", "NEX-C3", "NEX-F3", "NEX-6", "NEX-7"})
+            KEYMAPS.put(modelKey(m), KM_NEX5R);
         // the RX100 family up to the RX100 V shares one key layout (RX100, II, III, IV, V);
         // the RX100 VA (DSC-RX100M5A) and later models are not part of this list
         for (String m : new String[]{"DSC-RX100", "DSC-RX100M2", "DSC-RX100M3", "DSC-RX100M4", "DSC-RX100M5"})
-            KEYMAPS.put(normModel(m), KM_RX100);
-        KEYMAPS.put(normModel("ILCE-5000"), KM_A5000);
+            KEYMAPS.put(modelKey(m), KM_RX100);
+        // α5000 family (α5000 / α5100 share the body and key codes)
+        for (String m : new String[]{"ILCE-5000", "ILCE-5100"})
+            KEYMAPS.put(modelKey(m), KM_A5000);
     }
     static KeyMap km = KM_A6000;                                     // active map (A6000 until applyKeymap)
 
@@ -179,14 +188,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return s.trim().replaceAll("\\s+", " ").toUpperCase(java.util.Locale.US);
     }
 
-    /** pick the key map: cached km_model -> newest photo EXIF -> A6000 fallback */
+    /** family fallback for variants not in the exact whitelist (regional / kit suffixes, minor siblings):
+     *  never silently drop a whole family to the A6000 map */
+    private static KeyMap familyMap(String key) {
+        if (key.startsWith("NEX")) return KM_NEX5R;
+        if (key.startsWith("ILCE7")) return KM_A7M2;
+        if (key.startsWith("ILCE5")) return KM_A5000;      // ILCE-5000 / 5100 / other entry bodies
+        if (key.startsWith("ILCE6")) return KM_A6000;      // α6000 family = the A6000 map itself
+        if (key.startsWith("DSCRX100")) return null;        // RX100 VA+ deliberately excluded (see KEYMAPS)
+        return null;
+    }
+
+    /** pick the key map: cached km_model -> newest photo EXIF -> family fallback -> A6000 fallback */
     private void applyKeymap() {
         String model = normModel(resolveModel());
-        KeyMap m = model.length() > 0 ? KEYMAPS.get(model) : null;
+        String key = modelKey(model);
+        KeyMap m = key.length() > 0 ? KEYMAPS.get(key) : null;
         boolean fallback = (m == null);
-        if (fallback) { m = KM_A6000; kmModel = (model.length() > 0 ? model : "(none)") + " -> A6000 fallback"; }
-        else kmModel = model;
-        String mapName = fallback ? "A6000 fallback" : (m == KM_A7M2) ? "A7M2" : (m == KM_NEX5R) ? "NEX-5R" : (m == KM_RX100) ? "RX100" : (m == KM_A5000) ? "A5000" : "A6000";
+        if (fallback) { m = familyMap(key); }
+        boolean family = (m != null);
+        boolean a6fb = (m == null);
+        if (a6fb) m = KM_A6000;
+        if (a6fb) kmModel = (model.length() > 0 ? model : "(none)") + " -> A6000 fallback";
+        else kmModel = model + (family ? " (family)" : "");
+        String mapName = a6fb ? "A6000 fallback" : (m == KM_A7M2) ? "A7M2" : (m == KM_NEX5R) ? "NEX" : (m == KM_RX100) ? "RX100" : (m == KM_A5000) ? "A5000" : "A6000";
         km = m;
         K_UP = m.up; K_DOWN = m.down; K_LEFT = m.left; K_RIGHT = m.right; K_ENTER = m.enter;
         K_MENU = m.menu; K_AEL = m.ael; K_C1 = m.c1; K_C2 = m.c2; K_C3 = m.c3; K_C4 = m.c4; K_FN = m.fn;
